@@ -1497,6 +1497,7 @@ __rwlj_arena_init_aligned(
     }
     case RWLJ_ARENA_BUFFER: {
         rwlj_assert(backing_buf != NULL);
+        rwlj_assert(reserve_size >= RWLJ_MEMORY_BUFFER_HEADER);
 
         arena->kind = kind;
         arena->buf = backing_buf;
