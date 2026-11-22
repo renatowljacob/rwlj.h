@@ -961,9 +961,6 @@ enum rwljSocket_Option {
 };
 typedef isize rwljSocket_Option;
 
-// [2001:0db8:6ffa:8939:163b:4cab:98bf:070a]:65355
-// 255.255.255.255:65355
-
 #define RWLJ_IPV6_MAX_ADDRESS_PORT_LEN 47
 #define RWLJ_IPV4_MAX_ADDRESS_PORT_LEN 21
 #define RWLJ_IPV6_MAX_ADDRESS_LEN      39
@@ -2734,7 +2731,7 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
                 rwlj_string_index(rwlj_string(&s, start, s.len), STRING("."));
             rwljString part = rwlj_string(&s, start, end);
             usize x = rwlj_conv_u64_from_string(part, 'u');
-            address->IPV4.u32 |= (x << (8 * (parts_len - 1)));
+            address->IPV4.u32 |= cast(u32)(x << (8 * (parts_len - 1)));
             start = end + 1;
         }
 
@@ -2821,8 +2818,7 @@ rwlj_socket_endpoint_from_string_port(
     rwljSocket_Endpoint *endpoint
 )
 {
-    if (s.len <= 0 || s.len > RWLJ_IPV6_MAX_ADDRESS_LEN ||
-        port > RWLJ_U16_MAX) {
+    if (s.len <= 0 || s.len > RWLJ_IPV6_MAX_ADDRESS_LEN) {
         return -1;
     }
     endpoint->port = cast(u16) port;
@@ -3133,7 +3129,7 @@ rwlj_socket_udp_send(
 {
     if (to == NULL) {
         return cast(isize)
-            sendto(socket.fd.i, buf.data, cast(usize) buf.len, 0, NULL, NULL);
+            sendto(socket.fd.i, buf.data, cast(usize) buf.len, 0, NULL, 0);
     }
 
     struct sockaddr_storage addr = { 0 };
@@ -5948,8 +5944,15 @@ __rwlj_testing_expect_value_string(
 // clang-format off
 #define __rwlj_testing_expect_value(value, expected, file, line, proc)         \
     _Generic((value),                                                          \
+    i8: __rwlj_testing_expect_value_i64,                                       \
+    i16: __rwlj_testing_expect_value_i64,                                      \
+    i32: __rwlj_testing_expect_value_i64,                                      \
     i64: __rwlj_testing_expect_value_i64,                                      \
+    u8: __rwlj_testing_expect_value_u64,                                       \
+    u16: __rwlj_testing_expect_value_u64,                                      \
+    u32: __rwlj_testing_expect_value_u64,                                      \
     u64: __rwlj_testing_expect_value_u64,                                      \
+    f32: __rwlj_testing_expect_value_f64,                                      \
     f64: __rwlj_testing_expect_value_f64,                                      \
     rwljString: __rwlj_testing_expect_value_string                             \
 )(value, expected, file, line, proc)
