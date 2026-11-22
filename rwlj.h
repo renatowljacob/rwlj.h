@@ -925,6 +925,10 @@ bool rwlj_file_delete(rwljString path);
 
 typedef rwljFile_Descriptor rwljSocket;
 
+typedef struct rwljSocket_UNIX {
+    rwljSocket fd;
+} rwljSocket_UNIX;
+
 typedef struct rwljSocket_TCP {
     rwljSocket fd;
 } rwljSocket_TCP;
@@ -936,8 +940,16 @@ typedef struct rwljSocket_UDP {
 enum rwljSocket_Family {
     RWLJ_SOCKET_FAMILY_IPV4,
     RWLJ_SOCKET_FAMILY_IPV6,
+    RWLJ_SOCKET_FAMILY_UNIX,
 };
 typedef isize rwljSocket_Family;
+
+enum rwljSocket_Type {
+    RWLJ_SOCKET_STREAM,
+    RWLJ_SOCKET_DATAGRAM,
+    RWLJ_SOCKET_SEQPACKET,
+};
+typedef isize rwljSocket_Type;
 
 enum rwljSocket_Protocol {
     RWLJ_SOCKET_PROTOCOL_TCP,
