@@ -3437,6 +3437,7 @@ __rwlj_socket_create(
         u_long arg = 1;
         bool ok = !ioctlsocket(socket.u, FIONBIO, &arg);
         if (!ok) {
+            *error = WSAGetLastError();
         }
     }
 
