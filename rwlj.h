@@ -2970,6 +2970,7 @@ __rwlj_socket_create(
         break;
     case RWLJ_SOCKET_FAMILY_UNIX:
         _family = AF_UNIX;
+        break;
     default:
         rwlj_not_implemented();
     }
