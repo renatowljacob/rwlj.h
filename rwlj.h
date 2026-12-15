@@ -31,6 +31,7 @@
 #include <arpa/inet.h>
 #include <bits/time.h>
 #include <endian.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <memory.h>
@@ -69,8 +70,8 @@
 #undef WIN32_MEAN_AND_LEAN
 #undef VC_EXTRALEAN
 
-#include <winsock2.h>
 #include <Ws2tcpip.h>
+#include <winsock2.h>
 #endif
 
 // TODO: basic Linux/Windows networking
@@ -324,7 +325,8 @@ GENERIC_RANGE(isize, Isize);
 #define rwlj_is_digit_hex(c)                                                   \
     (rwlj_is_digit(c) || (rwlj_to_upper(c) >= 'A' && rwlj_to_upper(c) <= 'F'))
 
-#define rwlj_defer_loop(begin, end) for (isize __i__ = ((begin), 0); __i__ != 1; __i__ += 1, (end))
+#define rwlj_defer_loop(begin, end)                                            \
+    for (isize __i__ = ((begin), 0); __i__ != 1; __i__ += 1, (end))
 
 /*
  *  Math
@@ -978,6 +980,83 @@ enum rwljSocket_Option {
 };
 typedef isize rwljSocket_Option;
 
+#ifdef RWLJ_OS_LINUX
+enum rwljSocket_Error {
+    RWLJ_SOCKET_ERROR_NONE = 0,
+    RWLJ_SOCKET_ERROR_INTERRUPTED = EINTR,
+    RWLJ_SOCKET_ERROR_ACCESS_DENIED = EACCES,
+    RWLJ_SOCKET_ERROR_BAD_ADDRESS = EFAULT,
+    RWLJ_SOCKET_ERROR_INVALID_ARGUMENT = EINVAL,
+    RWLJ_SOCKET_ERROR_TOO_MANY_OPEN_FILES = EMFILE,
+    RWLJ_SOCKET_ERROR_WOULD_BLOCK = EWOULDBLOCK,
+    RWLJ_SOCKET_ERROR_IN_PROGRESS = EINPROGRESS,
+    RWLJ_SOCKET_ERROR_ALREADY_IN_PROGRESS = EALREADY,
+    RWLJ_SOCKET_ERROR_NOT_SOCKET = ENOTSOCK,
+    RWLJ_SOCKET_ERROR_DESTINATION_REQUIRED = EDESTADDRREQ,
+    RWLJ_SOCKET_ERROR_MESSAGE_TOO_LARGE = EMSGSIZE,
+    RWLJ_SOCKET_ERROR_PROTOCOL_TYPE = EPROTOTYPE,
+    RWLJ_SOCKET_ERROR_PROTOCOL_OPTION = ENOPROTOOPT,
+    RWLJ_SOCKET_ERROR_PROTOCOL_NOT_SUPPORTED = EPROTONOSUPPORT,
+    RWLJ_SOCKET_ERROR_SOCKET_TYPE_NOT_SUPPORTED = ESOCKTNOSUPPORT,
+    RWLJ_SOCKET_ERROR_OPERATION_NOT_SUPPORTED = EOPNOTSUPP,
+    RWLJ_SOCKET_ERROR_ADDRESS_FAMILY_NOT_SUPPORTED = EAFNOSUPPORT,
+    RWLJ_SOCKET_ERROR_ADDRESS_IN_USE = EADDRINUSE,
+    RWLJ_SOCKET_ERROR_ADDRESS_NOT_AVAILABLE = EADDRNOTAVAIL,
+    RWLJ_SOCKET_ERROR_NETWORK_DOWN = ENETDOWN,
+    RWLJ_SOCKET_ERROR_NETWORK_UNREACHABLE = ENETUNREACH,
+    RWLJ_SOCKET_ERROR_NETWORK_RESET = ENETRESET,
+    RWLJ_SOCKET_ERROR_CONNECTION_ABORTED = ECONNABORTED,
+    RWLJ_SOCKET_ERROR_CONNECTION_RESET = ECONNRESET,
+    RWLJ_SOCKET_ERROR_NO_BUFFER_SPACE = ENOBUFS,
+    RWLJ_SOCKET_ERROR_IS_CONNECTED = EISCONN,
+    RWLJ_SOCKET_ERROR_NOT_CONNECTED = ENOTCONN,
+    RWLJ_SOCKET_ERROR_SHUTDOWN = ESHUTDOWN,
+    RWLJ_SOCKET_ERROR_TOO_MANY_REFERENCES = ETOOMANYREFS,
+    RWLJ_SOCKET_ERROR_TIMED_OUT = ETIMEDOUT,
+    RWLJ_SOCKET_ERROR_CONNECTION_REFUSED = ECONNREFUSED,
+    RWLJ_SOCKET_ERROR_HOST_DOWN = EHOSTDOWN,
+    RWLJ_SOCKET_ERROR_HOST_UNREACHABLE = EHOSTUNREACH,
+};
+#else // RWLJ_OS_WINDOWS
+enum rwljSocket_Error {
+    RWLJ_SOCKET_ERROR_NONE = 0,
+    RWLJ_SOCKET_ERROR_INTERRUPTED = WSAEINTR,
+    RWLJ_SOCKET_ERROR_ACCESS_DENIED = WSAEACCES,
+    RWLJ_SOCKET_ERROR_BAD_ADDRESS = WSAEFAULT,
+    RWLJ_SOCKET_ERROR_INVALID_ARGUMENT = WSAEINVAL,
+    RWLJ_SOCKET_ERROR_TOO_MANY_OPEN_FILES = WSAEMFILE,
+    RWLJ_SOCKET_ERROR_WOULD_BLOCK = WSAEWOULDBLOCK,
+    RWLJ_SOCKET_ERROR_IN_PROGRESS = WSAEINPROGRESS,
+    RWLJ_SOCKET_ERROR_ALREADY_IN_PROGRESS = WSAEALREADY,
+    RWLJ_SOCKET_ERROR_NOT_SOCKET = WSAENOTSOCK,
+    RWLJ_SOCKET_ERROR_DESTINATION_REQUIRED = WSAEDESTADDRREQ,
+    RWLJ_SOCKET_ERROR_MESSAGE_TOO_LARGE = WSAEMSGSIZE,
+    RWLJ_SOCKET_ERROR_PROTOCOL_TYPE = WSAEPROTOTYPE,
+    RWLJ_SOCKET_ERROR_PROTOCOL_OPTION = WSAENOPROTOOPT,
+    RWLJ_SOCKET_ERROR_PROTOCOL_NOT_SUPPORTED = WSAEPROTONOSUPPORT,
+    RWLJ_SOCKET_ERROR_SOCKET_TYPE_NOT_SUPPORTED = WSAESOCKTNOSUPPORT,
+    RWLJ_SOCKET_ERROR_OPERATION_NOT_SUPPORTED = WSAEOPNOTSUPP,
+    RWLJ_SOCKET_ERROR_ADDRESS_FAMILY_NOT_SUPPORTED = WSAEAFNOSUPPORT,
+    RWLJ_SOCKET_ERROR_ADDRESS_IN_USE = WSAEADDRINUSE,
+    RWLJ_SOCKET_ERROR_ADDRESS_NOT_AVAILABLE = WSAEADDRNOTAVAIL,
+    RWLJ_SOCKET_ERROR_NETWORK_DOWN = WSAENETDOWN,
+    RWLJ_SOCKET_ERROR_NETWORK_UNREACHABLE = WSAENETUNREACH,
+    RWLJ_SOCKET_ERROR_NETWORK_RESET = WSAENETRESET,
+    RWLJ_SOCKET_ERROR_CONNECTION_ABORTED = WSAECONNABORTED,
+    RWLJ_SOCKET_ERROR_CONNECTION_RESET = WSAECONNRESET,
+    RWLJ_SOCKET_ERROR_NO_BUFFER_SPACE = WSAENOBUFS,
+    RWLJ_SOCKET_ERROR_IS_CONNECTED = WSAEISCONN,
+    RWLJ_SOCKET_ERROR_NOT_CONNECTED = WSAENOTCONN,
+    RWLJ_SOCKET_ERROR_SHUTDOWN = WSAESHUTDOWN,
+    RWLJ_SOCKET_ERROR_TOO_MANY_REFERENCES = WSAETOOMANYREFS,
+    RWLJ_SOCKET_ERROR_TIMED_OUT = WSAETIMEDOUT,
+    RWLJ_SOCKET_ERROR_CONNECTION_REFUSED = WSAECONNREFUSED,
+    RWLJ_SOCKET_ERROR_HOST_DOWN = WSAEHOSTDOWN,
+    RWLJ_SOCKET_ERROR_HOST_UNREACHABLE = WSAEHOSTUNREACH,
+};
+#endif
+typedef isize rwljSocket_Error;
+
 struct rwljSocket_Option_Args {
     rwljSocket_Option options;
     i32 linger_seconds;
@@ -1022,18 +1101,18 @@ void rwlj_socket_end(void);
 #define rwlj_socket_is_valid(socket) ((socket).fd.i != INVALID_HANDLE_VALUE)
 #endif
 
-// TODO: Have a cross-platform enum error listing
 rwljSocket_TCP __rwlj_socket_tcp_create(
     rwljSocket_Family family,
-    bool *ok,
+    rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 );
 rwljSocket_UDP __rwlj_socket_udp_create(
     rwljSocket_Family family,
-    bool *ok,
+    rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 );
-rwljSocket_Unix rwlj_socket_unix_create(rwljSocket_Type type, bool *ok);
+rwljSocket_Unix
+rwlj_socket_unix_create(rwljSocket_Type type, rwljSocket_Error *error);
 
 isize
 __rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args);
@@ -1075,9 +1154,10 @@ isize rwlj_socket_tcp_listen(rwljSocket_TCP socket, isize connections);
 rwljSocket_TCP rwlj_socket_tcp_accept_peer(
     rwljSocket_TCP socket,
     rwljSocket_Endpoint *peer,
-    bool *ok
+    rwljSocket_Error *error
 );
-rwljSocket_TCP rwlj_socket_tcp_accept(rwljSocket_TCP socket, bool *ok);
+rwljSocket_TCP
+rwlj_socket_tcp_accept(rwljSocket_TCP socket, rwljSocket_Error *error);
 
 isize rwlj_socket_tcp_recv(rwljSocket_TCP socket, rwljSlice_U8 buf);
 isize rwlj_socket_tcp_send(rwljSocket_TCP socket, rwljSlice_U8 buf);
@@ -2873,13 +2953,13 @@ rwljSocket
 __rwlj_socket_create(
     rwljSocket_Family family,
     rwljSocket_Type type,
-    bool *ok,
+    rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 )
 {
     i32 _family = 0;
     i32 _type = 0;
-    *ok = true;
+    *error = RWLJ_SOCKET_ERROR_NONE;
 
     switch (family) {
     case RWLJ_SOCKET_FAMILY_IPV4:
@@ -2915,11 +2995,12 @@ __rwlj_socket_create(
     i32 fd = socket(_family, _type, 0);
     rwljSocket socket = { .i = fd };
     if (socket.i == -1) {
-        *ok = false;
+        *error = errno;
     }
 
-    if (*ok && __rwlj_socket_set_option(socket, args) == -1) {
-        *ok = false;
+    if (*error == RWLJ_SOCKET_ERROR_NONE &&
+        __rwlj_socket_set_option(socket, args) == -1) {
+        *error = errno;
     }
 
     return socket;
@@ -2928,36 +3009,37 @@ __rwlj_socket_create(
 rwljSocket_TCP
 __rwlj_socket_tcp_create(
     rwljSocket_Family family,
-    bool *ok,
+    rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 )
 {
     return cast(rwljSocket_TCP){
-        .fd = __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_STREAM, ok, args)
+        .fd = __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_STREAM, error, args)
     };
 }
 
 rwljSocket_UDP
 __rwlj_socket_udp_create(
     rwljSocket_Family family,
-    bool *ok,
+    rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 )
 {
     return cast(rwljSocket_UDP){
-        .fd = __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_DATAGRAM, ok, args)
+        .fd =
+            __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_DATAGRAM, error, args)
     };
 }
 
 rwljSocket_Unix
 __rwlj_socket_unix_create(
     rwljSocket_Type type,
-    bool *ok,
+    rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 )
 {
     return cast(rwljSocket_Unix){
-        .fd = __rwlj_socket_create(RWLJ_SOCKET_FAMILY_UNIX, type, ok, args)
+        .fd = __rwlj_socket_create(RWLJ_SOCKET_FAMILY_UNIX, type, error, args)
     };
 }
 
@@ -3117,15 +3199,15 @@ rwljSocket_TCP
 rwlj_socket_tcp_accept_peer(
     rwljSocket_TCP socket,
     rwljSocket_Endpoint *peer,
-    bool *ok
+    rwljSocket_Error *error
 )
 {
-    *ok = true;
+    *error = RWLJ_SOCKET_ERROR_NONE;
     rwljSocket_TCP connection_socket = { 0 };
     if (peer == NULL) {
         connection_socket.fd.i = accept(socket.fd.i, NULL, NULL);
         if (connection_socket.fd.i == -1) {
-            *ok = false;
+            *error = errno;
         }
 
         return connection_socket;
@@ -3136,7 +3218,7 @@ rwlj_socket_tcp_accept_peer(
     connection_socket.fd.i =
         accept(socket.fd.i, cast(struct sockaddr *) & addr, &addrlen);
     if (connection_socket.fd.i == -1) {
-        *ok = false;
+        *error = errno;
     }
 
     peer->kind = RWLJ_SOCKET_FAMILY_IPV4;
@@ -3147,9 +3229,9 @@ rwlj_socket_tcp_accept_peer(
 }
 
 rwljSocket_TCP
-rwlj_socket_accept_tcp(rwljSocket_TCP socket, bool *ok)
+rwlj_socket_accept_tcp(rwljSocket_TCP socket, rwljSocket_Error *error)
 {
-    return rwlj_socket_tcp_accept_peer(socket, NULL, ok);
+    return rwlj_socket_tcp_accept_peer(socket, NULL, error);
 }
 
 isize
@@ -3292,7 +3374,7 @@ rwlj_socket_udp_close(rwljSocket_UDP socket)
 void
 rwlj_socket_begin(void)
 {
-    WSADATA wsaData = {0};
+    WSADATA wsaData = { 0 };
     WSAStartup(MAKEWORD(2, 2), &wsaData);
 }
 
@@ -3307,14 +3389,14 @@ rwljSocket
 __rwlj_socket_create(
     rwljSocket_Family family,
     rwljSocket_Type type,
-    bool *ok,
+    rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 )
 {
     i32 _family = 0;
     i32 _type = 0;
     DWORD flags = 0;
-    *ok = true;
+    *error = RWLJ_SOCKET_ERROR_NONE;
 
     switch (family) {
     case RWLJ_SOCKET_FAMILY_IPV4:
@@ -3347,16 +3429,20 @@ __rwlj_socket_create(
     SOCKET fd = WSASocketW(_family, _type, 0, NULL, 0, flags);
     rwljSocket socket = { .u = fd };
     if (socket.i == -1) {
-        *ok = false;
+        *error = errno;
     }
 
-    if (*ok && args.options & RWLJ_SOCKET_OPTION_NON_BLOCKING) {
+    if (*error == RWLJ_SOCKET_ERROR_NONE &&
+        args.options & RWLJ_SOCKET_OPTION_NON_BLOCKING) {
         u_long arg = 1;
-        *ok = !ioctlsocket(socket.u, FIONBIO, &arg);
+        bool ok = !ioctlsocket(socket.u, FIONBIO, &arg);
+        if (!ok) {
+        }
     }
 
-    if (*ok && __rwlj_socket_set_option(socket, args) == -1) {
-        *ok = false;
+    if (*error == RWLJ_SOCKET_ERROR_NONE &&
+        __rwlj_socket_set_option(socket, args) == -1) {
+        *error = errno;
     }
 
     return socket;
@@ -3365,36 +3451,37 @@ __rwlj_socket_create(
 rwljSocket_TCP
 __rwlj_socket_tcp_create(
     rwljSocket_Family family,
-    bool *ok,
+    rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 )
 {
     return cast(rwljSocket_TCP){
-        .fd = __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_STREAM, ok, args)
+        .fd = __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_STREAM, error, args)
     };
 }
 
 rwljSocket_UDP
 __rwlj_socket_udp_create(
     rwljSocket_Family family,
-    bool *ok,
+    rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 )
 {
     return cast(rwljSocket_UDP){
-        .fd = __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_DATAGRAM, ok, args)
+        .fd =
+            __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_DATAGRAM, error, args)
     };
 }
 
 rwljSocket_Unix
 __rwlj_socket_unix_create(
     rwljSocket_Type type,
-    bool *ok,
+    rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 )
 {
     return cast(rwljSocket_Unix){
-        .fd = __rwlj_socket_create(RWLJ_SOCKET_FAMILY_UNIX, type, ok, args)
+        .fd = __rwlj_socket_create(RWLJ_SOCKET_FAMILY_UNIX, type, error, args)
     };
 }
 
@@ -3409,7 +3496,7 @@ __rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args args)
             socket.u,
             SOL_SOCKET,
             SO_BROADCAST,
-            cast(char *) &optval,
+            cast(char *) & optval,
             cast(i32) rwlj_size_of(optval)
         );
     }
@@ -3419,17 +3506,18 @@ __rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args args)
             socket.u,
             SOL_SOCKET,
             SO_KEEPALIVE,
-            cast(char *) &optval,
+            cast(char *) & optval,
             cast(i32) rwlj_size_of(optval)
         );
     }
     if (!has_failed && args.options & RWLJ_SOCKET_OPTION_LINGER) {
-        struct linger optval = { cast(u_short) 1, cast(u_short) args.linger_seconds };
+        struct linger optval = { cast(u_short) 1,
+                                 cast(u_short) args.linger_seconds };
         has_failed = setsockopt(
             socket.u,
             SOL_SOCKET,
             SO_REUSEADDR,
-            cast(char *) &optval,
+            cast(char *) & optval,
             cast(i32) rwlj_size_of(optval)
         );
     }
@@ -3439,7 +3527,7 @@ __rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args args)
             socket.u,
             SOL_SOCKET,
             SO_REUSEADDR,
-            cast(char *) &optval,
+            cast(char *) & optval,
             cast(i32) rwlj_size_of(optval)
         );
     }
@@ -3556,15 +3644,15 @@ rwljSocket_TCP
 rwlj_socket_tcp_accept_peer(
     rwljSocket_TCP socket,
     rwljSocket_Endpoint *peer,
-    bool *ok
+    rwljSocket_Error *error
 )
 {
-    *ok = true;
+    *error = RWLJ_SOCKET_ERROR_NONE;
     rwljSocket_TCP connection_socket = { 0 };
     if (peer == NULL) {
         connection_socket.fd.u = accept(socket.fd.u, NULL, NULL);
         if (connection_socket.fd.i == -1) {
-            *ok = false;
+            *error = errno;
         }
 
         return connection_socket;
@@ -3575,7 +3663,7 @@ rwlj_socket_tcp_accept_peer(
     connection_socket.fd.u =
         accept(socket.fd.u, cast(struct sockaddr *) & addr, &addrlen);
     if (connection_socket.fd.i == -1) {
-        *ok = false;
+        *error = errno;
     }
 
     peer->kind = RWLJ_SOCKET_FAMILY_IPV4;
@@ -3586,9 +3674,9 @@ rwlj_socket_tcp_accept_peer(
 }
 
 rwljSocket_TCP
-rwlj_socket_accept_tcp(rwljSocket_TCP socket, bool *ok)
+rwlj_socket_accept_tcp(rwljSocket_TCP socket, rwljSocket_Error *error)
 {
-    return rwlj_socket_tcp_accept_peer(socket, NULL, ok);
+    return rwlj_socket_tcp_accept_peer(socket, NULL, error);
 }
 
 isize
@@ -3611,8 +3699,9 @@ rwlj_socket_udp_recv(
 )
 {
     if (from == NULL) {
-        return cast(isize)
-            recvfrom(socket.fd.u, cast(char *) buf.data, cast(int) buf.len, 0, NULL, NULL);
+        return cast(isize) recvfrom(
+            socket.fd.u, cast(char *) buf.data, cast(int) buf.len, 0, NULL, NULL
+        );
     }
 
     struct sockaddr_storage addr = { 0 };
@@ -3649,8 +3738,9 @@ rwlj_socket_udp_send(
 )
 {
     if (to == NULL) {
-        return cast(isize)
-            sendto(socket.fd.u, cast(char *) buf.data, cast(int) buf.len, 0, NULL, 0);
+        return cast(isize) sendto(
+            socket.fd.u, cast(char *) buf.data, cast(int) buf.len, 0, NULL, 0
+        );
     }
 
     struct sockaddr_storage addr = { 0 };
@@ -3660,7 +3750,7 @@ rwlj_socket_udp_send(
     }
     return cast(isize) sendto(
         socket.fd.u,
-        cast(char *)buf.data,
+        cast(char *) buf.data,
         cast(int) buf.len,
         0,
         cast(struct sockaddr *) & addr,
