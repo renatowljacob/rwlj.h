@@ -3886,7 +3886,7 @@ __rwlj_string_contains(rwljString s, rwljString substr, bool sensitive)
         return true;
     }
 
-    for (isize i = 0; i < s.len - substr.len; i += 1) {
+    for (isize i = 0, n = s.len - substr.len; i <= n; i += 1) {
         if (!__rwlj_string_compare(
                 rwlj_string(&s, i, s.len), substr, sensitive
             )) {
@@ -3904,7 +3904,7 @@ __rwlj_string_index(rwljString s, rwljString substr, bool sensitive)
         return 0;
     }
 
-    for (isize i = 0; i < s.len - substr.len; i += 1) {
+    for (isize i = 0, n = s.len - substr.len; i <= n; i += 1) {
         if (!__rwlj_string_compare(
                 rwlj_string(&s, i, s.len), substr, sensitive
             )) {
@@ -3941,7 +3941,7 @@ __rwlj_string_count(rwljString s, rwljString substr, bool sensitive)
     }
 
     isize count = 0;
-    for (isize i = 0; i < s.len - substr.len; i += 1) {
+    for (isize i = 0, n = s.len - substr.len; i <= n; i += 1) {
         if (!__rwlj_string_compare(
                 rwlj_string(&s, i, s.len), substr, sensitive
             )) {
