@@ -2826,15 +2826,26 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
 {
     switch (cast(enum rwljSocket_Family) address->kind) {
     case RWLJ_SOCKET_FAMILY_IPV4: {
-        isize parts_len = 4;
         isize start = 0;
-        for (; parts_len > 0; parts_len -= 1) {
+        isize port_start =
+            rwlj_string_index_reverse(rwlj_string(&s, 0, s.len), STRING(":"));
+        if (port_start != -1) {
+            s = rwlj_string(&s, 0, port_start);
+        }
+
+        isize parts_num = 4;
+        for (isize i = 0; i < parts_num; i += 1) {
             isize end =
                 rwlj_string_index(rwlj_string(&s, start, s.len), STRING("."));
-            rwljString part = rwlj_string(&s, start, end);
+            rwljString part = rwlj_string(&s, start, start + end);
+            // Last part that doesn't end with a '.'
+            if (end == -1) {
+                part = rwlj_string(&s, start, s.len);
+            }
+
             usize x = rwlj_conv_u64_from_string(part, 'u');
-            address->IPV4.u32 |= cast(u32)(x << (8 * (parts_len - 1)));
-            start = end + 1;
+            address->IPV4.u8[i] = cast(u8) x;
+            start += end + 1;
         }
 
         break;
@@ -2856,7 +2867,7 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
         // Split address
         isize parts_len = 0;
         isize start = 0;
-        for (; parts_len <= 8; parts_len += 1) {
+        for (; parts_len < rwlj_count_of(parts); parts_len += 1) {
             isize end =
                 rwlj_string_index(rwlj_string(&s, start, s.len), STRING(":"));
             if (end == -1) {
@@ -2900,14 +2911,16 @@ rwlj_socket_endpoint_from_string(rwljString s, rwljSocket_Endpoint *endpoint)
     if (!rwlj_string_contains(rwlj_string(&s, 0, 4), STRING("."))) {
         endpoint->kind = RWLJ_SOCKET_FAMILY_IPV6;
     }
-    __rwlj_socket_extract_address(s, endpoint);
 
-    isize start = rwlj_string_index_reverse(s, STRING(":"));
+    isize port_start = rwlj_string_index_reverse(s, STRING(":"));
     usize port =
-        rwlj_conv_u64_from_string(rwlj_string(&s, start + 1, s.len), 'u');
+        rwlj_conv_u64_from_string(rwlj_string(&s, port_start + 1, s.len), 'u');
     if (port > RWLJ_U16_MAX) {
         return -1;
     }
+
+    __rwlj_socket_extract_address(rwlj_string(&s, 0, port_start), endpoint);
+
     endpoint->port = cast(u16) port;
 
     return 0;
@@ -3922,7 +3935,7 @@ __rwlj_string_index_reverse(rwljString s, rwljString substr, bool sensitive)
         return 0;
     }
 
-    for (isize i = s.len - substr.len; i >= 0; i += 1) {
+    for (isize i = s.len - substr.len; i >= 0; i -= 1) {
         if (!__rwlj_string_compare(
                 rwlj_string(&s, i, s.len), substr, sensitive
             )) {
