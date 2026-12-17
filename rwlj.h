@@ -1104,11 +1104,27 @@ rwljSocket_TCP __rwlj_socket_tcp_create(
     rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 );
+
+#define rwlj_socket_tcp_create(family, error, ...)                             \
+    __rwlj_socket_tcp_create(                                                  \
+        family,                                                                \
+        error,                                                                 \
+        cast(struct rwljSocket_Option_Args){ .options = 0, __VA_ARGS__ }       \
+    )
+
 rwljSocket_UDP __rwlj_socket_udp_create(
     rwljSocket_Family family,
     rwljSocket_Error *error,
     struct rwljSocket_Option_Args args
 );
+
+#define rwlj_socket_udp_create(family, error, ...)                             \
+    __rwlj_socket_udp_create(                                                  \
+        family,                                                                \
+        error,                                                                 \
+        cast(struct rwljSocket_Option_Args){ .options = 0, __VA_ARGS__ }       \
+    )
+
 rwljSocket_Unix
 rwlj_socket_unix_create(rwljSocket_Type type, rwljSocket_Error *error);
 
@@ -2819,6 +2835,9 @@ rwlj_file_delete(rwljString path)
  *  Sockets
  */
 
+// TODO: Propagate socket inheritability to connection sockets (is this a good
+// idea?)
+
 void
 __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
 {
@@ -2982,7 +3001,7 @@ __rwlj_socket_create(
 {
     i32 _family = 0;
     i32 _type = 0;
-    *error = RWLJ_SOCKET_ERROR_NONE;
+    rwljSocket_Error err = RWLJ_SOCKET_ERROR_NONE;
 
     switch (family) {
     case RWLJ_SOCKET_FAMILY_IPV4:
@@ -3019,12 +3038,16 @@ __rwlj_socket_create(
     i32 fd = socket(_family, _type, 0);
     rwljSocket socket = { .i = fd };
     if (socket.i == -1) {
-        *error = errno;
+        err = errno;
     }
 
-    if (*error == RWLJ_SOCKET_ERROR_NONE &&
+    if (err == RWLJ_SOCKET_ERROR_NONE &&
         __rwlj_socket_set_option(socket, args) == -1) {
-        *error = errno;
+        err = errno;
+    }
+
+    if (error != NULL) {
+        *error = err;
     }
 
     return socket;
@@ -3052,18 +3075,6 @@ __rwlj_socket_udp_create(
     return cast(rwljSocket_UDP){
         .fd =
             __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_DATAGRAM, error, args)
-    };
-}
-
-rwljSocket_Unix
-__rwlj_socket_unix_create(
-    rwljSocket_Type type,
-    rwljSocket_Error *error,
-    struct rwljSocket_Option_Args args
-)
-{
-    return cast(rwljSocket_Unix){
-        .fd = __rwlj_socket_create(RWLJ_SOCKET_FAMILY_UNIX, type, error, args)
     };
 }
 
@@ -3226,28 +3237,28 @@ rwlj_socket_tcp_accept_peer(
     rwljSocket_Error *error
 )
 {
-    *error = RWLJ_SOCKET_ERROR_NONE;
+    rwljSocket_Error err = RWLJ_SOCKET_ERROR_NONE;
     rwljSocket_TCP connection_socket = { 0 };
     if (peer == NULL) {
         connection_socket.fd.i = accept(socket.fd.i, NULL, NULL);
-        if (connection_socket.fd.i == -1) {
-            *error = errno;
-        }
+    } else {
+        struct sockaddr_in addr = { 0 };
+        socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
+        connection_socket.fd.i =
+            accept(socket.fd.i, cast(struct sockaddr *) & addr, &addrlen);
 
-        return connection_socket;
+        peer->kind = RWLJ_SOCKET_FAMILY_IPV4;
+        peer->port = addr.sin_port;
+        peer->IPV4.u32 = addr.sin_addr.s_addr;
     }
 
-    struct sockaddr_in addr = { 0 };
-    socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
-    connection_socket.fd.i =
-        accept(socket.fd.i, cast(struct sockaddr *) & addr, &addrlen);
     if (connection_socket.fd.i == -1) {
-        *error = errno;
+        err = errno;
     }
 
-    peer->kind = RWLJ_SOCKET_FAMILY_IPV4;
-    peer->port = addr.sin_port;
-    peer->IPV4.u32 = addr.sin_addr.s_addr;
+    if (error != NULL) {
+        *error = err;
+    }
 
     return connection_socket;
 }
@@ -3419,7 +3430,7 @@ __rwlj_socket_create(
     i32 _family = 0;
     i32 _type = 0;
     DWORD flags = 0;
-    *error = RWLJ_SOCKET_ERROR_NONE;
+    rwljSocket_Error err = RWLJ_SOCKET_ERROR_NONE;
 
     switch (family) {
     case RWLJ_SOCKET_FAMILY_IPV4:
@@ -3452,21 +3463,25 @@ __rwlj_socket_create(
     SOCKET fd = WSASocketW(_family, _type, 0, NULL, 0, flags);
     rwljSocket socket = { .u = fd };
     if (socket.i == -1) {
-        *error = errno;
+        err = errno;
     }
 
-    if (*error == RWLJ_SOCKET_ERROR_NONE &&
+    if (err == RWLJ_SOCKET_ERROR_NONE &&
         args.options & RWLJ_SOCKET_OPTION_NON_BLOCKING) {
         u_long arg = 1;
         bool ok = !ioctlsocket(socket.u, FIONBIO, &arg);
         if (!ok) {
-            *error = WSAGetLastError();
+            err = WSAGetLastError();
         }
     }
 
-    if (*error == RWLJ_SOCKET_ERROR_NONE &&
+    if (err == RWLJ_SOCKET_ERROR_NONE &&
         __rwlj_socket_set_option(socket, args) == -1) {
-        *error = errno;
+        err = errno;
+    }
+
+    if (error != NULL) {
+        *error = err;
     }
 
     return socket;
@@ -3494,18 +3509,6 @@ __rwlj_socket_udp_create(
     return cast(rwljSocket_UDP){
         .fd =
             __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_DATAGRAM, error, args)
-    };
-}
-
-rwljSocket_Unix
-__rwlj_socket_unix_create(
-    rwljSocket_Type type,
-    rwljSocket_Error *error,
-    struct rwljSocket_Option_Args args
-)
-{
-    return cast(rwljSocket_Unix){
-        .fd = __rwlj_socket_create(RWLJ_SOCKET_FAMILY_UNIX, type, error, args)
     };
 }
 
@@ -3590,9 +3593,6 @@ __rwlj_fill_sockaddr(
     return 0;
 }
 
-// TODO: Propagate socket inheritability to connection sockets (is this a good
-// idea?)
-
 isize
 __rwlj_socket_connect(rwljSocket socket, rwljSocket_Endpoint const *to)
 {
@@ -3672,28 +3672,28 @@ rwlj_socket_tcp_accept_peer(
     rwljSocket_Error *error
 )
 {
-    *error = RWLJ_SOCKET_ERROR_NONE;
+    rwljSocket_Error err = RWLJ_SOCKET_ERROR_NONE;
     rwljSocket_TCP connection_socket = { 0 };
     if (peer == NULL) {
         connection_socket.fd.u = accept(socket.fd.u, NULL, NULL);
-        if (connection_socket.fd.i == -1) {
-            *error = errno;
-        }
+    } else {
+        struct sockaddr_in addr = { 0 };
+        socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
+        connection_socket.fd.u =
+            accept(socket.fd.u, cast(struct sockaddr *) & addr, &addrlen);
 
-        return connection_socket;
+        peer->kind = RWLJ_SOCKET_FAMILY_IPV4;
+        peer->port = addr.sin_port;
+        peer->IPV4.u32 = addr.sin_addr.s_addr;
     }
 
-    struct sockaddr_in addr = { 0 };
-    socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
-    connection_socket.fd.u =
-        accept(socket.fd.u, cast(struct sockaddr *) & addr, &addrlen);
     if (connection_socket.fd.i == -1) {
-        *error = errno;
+        err = errno;
     }
 
-    peer->kind = RWLJ_SOCKET_FAMILY_IPV4;
-    peer->port = addr.sin_port;
-    peer->IPV4.u32 = addr.sin_addr.s_addr;
+    if (error != NULL) {
+        *error = err;
+    }
 
     return connection_socket;
 }
