@@ -79,6 +79,47 @@ test_math(void)
 }
 
 void
+test_conversion(void)
+{
+    DESCRIBE("Conversion tests");
+
+    TEST("Converts signed integers from strings")
+    {
+        rwlj_testing_expect_value(rwlj_conv_i64_from_string(STRING("0")), 0);
+        rwlj_testing_expect_value(
+            rwlj_conv_i64_from_string(STRING("123456789")), 123456789
+        );
+        rwlj_testing_expect_value(
+            rwlj_conv_i64_from_string(STRING("-123456789")), -123456789
+        );
+    }
+
+    TEST("Converts unsigned decimal integers from strings")
+    {
+        rwlj_testing_expect_value(
+            rwlj_conv_u64_from_string(STRING("0"), 'u'), 0
+        );
+        rwlj_testing_expect_value(
+            rwlj_conv_u64_from_string(STRING("123456789"), 'u'), 123456789
+        );
+    }
+
+    TEST("Converts unsigned hexadecimal integers from strings")
+    {
+        rwlj_testing_expect_value(
+            rwlj_conv_u64_from_string(STRING("0db8"), 'x'), 3512
+        );
+    }
+
+    TEST("Converts unsigned binary integers from strings")
+    {
+        rwlj_testing_expect_value(
+            rwlj_conv_u64_from_string(STRING("101010"), 'b'), 42
+        );
+    }
+}
+
+void
 test_arena(void)
 {
     DESCRIBE("rwljArena tests");
@@ -3038,6 +3079,7 @@ test_file(void)
 // clang-format off
 rwljTest_Proc test_arr[] = {
     test_math,
+    test_conversion,
     test_arena,
     test_slice,
     test_array,

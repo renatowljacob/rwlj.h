@@ -2827,8 +2827,7 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
     switch (cast(enum rwljSocket_Family) address->kind) {
     case RWLJ_SOCKET_FAMILY_IPV4: {
         isize start = 0;
-        isize port_start =
-            rwlj_string_index_reverse(rwlj_string(&s, 0, s.len), STRING(":"));
+        isize port_start = rwlj_string_index_reverse(s, STRING(":"));
         if (port_start != -1) {
             s = rwlj_string(&s, 0, port_start);
         }
@@ -2838,13 +2837,13 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
             isize end =
                 rwlj_string_index(rwlj_string(&s, start, s.len), STRING("."));
             rwljString part = rwlj_string(&s, start, start + end);
-            // Last part that doesn't end with a '.'
+
+            // Last part that doesn't end with a '.' separator
             if (end == -1) {
                 part = rwlj_string(&s, start, s.len);
             }
 
-            usize x = rwlj_conv_u64_from_string(part, 'u');
-            address->IPV4.u8[i] = cast(u8) x;
+            address->IPV4.u8[i] = cast(u8) rwlj_conv_u64_from_string(part, 'u');
             start += end + 1;
         }
 
@@ -2855,49 +2854,63 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
 
         // Unspecified address
         if (rwlj_string_are_equal(s, STRING("::"))) {
+            address->IPV6.u64[0] = 0;
+            address->IPV6.u64[1] = 0;
+
             break;
         }
 
         // Skip address disambiguator
         if (s.data[0] == '[') {
-            s.data = &s.data[1];
-            s.len -= 1;
+            isize port_start = rwlj_string_index_reverse(s, STRING("]"));
+            s = rwlj_string(&s, 1, port_start);
         }
 
         // Split address
         isize parts_len = 0;
         isize start = 0;
-        for (; parts_len < rwlj_count_of(parts); parts_len += 1) {
+        while (parts_len < rwlj_count_of(parts)) {
             isize end =
                 rwlj_string_index(rwlj_string(&s, start, s.len), STRING(":"));
+
+            // Last part that doesn't end with a ':' separator
             if (end == -1) {
+                parts[parts_len] = rwlj_string(&s, start, s.len);
+                parts_len += 1;
+
                 break;
             }
 
-            parts[parts_len] = rwlj_string(&s, start, end);
+            parts[parts_len] = rwlj_string(&s, start, start + end);
+            start += end + 1;
             parts_len += 1;
-            start = end + 1;
         }
 
         // Sum parts
-        for (isize i = 0; i < parts_len; i += 1) {
+        for (isize i = 0, j = 0, n = parts_len; i < n; i += 1) {
             // Run of zeroes (i.e. xx::xx...)
             //                       ^
             if (parts[i].len == 0) {
-                i += 8 - parts_len;
+                isize parts_non_zeroed = parts_len - 1;
+                isize parts_zeroed = rwlj_count_of(parts) - parts_non_zeroed;
+                j += parts_zeroed;
+
                 continue;
             }
 
-            u16 x = cast(u16) rwlj_conv_u64_from_string(parts[i], 'u');
-            address->IPV6.u8[(i * 2)] = cast(u8)(x >> 8);
-            address->IPV6.u8[(i * 2) + 1] = cast(u8)(x & 0xFF);
+            u16 x = cast(u16) rwlj_conv_u64_from_string(parts[i], 'x');
+            address->IPV6.u8[(j * 2)] = cast(u8)(x >> 8);
+            address->IPV6.u8[(j * 2) + 1] = cast(u8)(x & 0xFF);
+            j += 1;
         }
 
         break;
     }
-    default:
-        return;
+    case RWLJ_SOCKET_FAMILY_UNIX:
+        rwlj_not_implemented();
     }
+
+    return;
 }
 
 isize
@@ -2961,7 +2974,6 @@ rwlj_socket_end(void)
     rwlj_no_op();
 }
 
-// TODO: Propagate setsockopt error
 rwljSocket
 __rwlj_socket_create(
     rwljSocket_Family family,
@@ -5406,17 +5418,16 @@ rwlj_conv_u64_from_string(rwljString s, u8 fmt)
         return 0;
     }
 
-    rwljString num = s;
     usize mul = 1;
-    for (isize i = num.len - 1; i >= 0 && base != 16; i -= 1) {
-        res += cast(usize)(num.data[i] - '0') * mul;
+    for (isize i = s.len - 1; i >= 0 && base != 16; i -= 1) {
+        res += cast(usize)(s.data[i] - '0') * mul;
         mul *= base;
     }
-    for (isize i = num.len - 1; i >= 0 && base == 16; i -= 1) {
-        u8 value = rwlj_is_alpha(num.data[i])
-                       ? cast(u8) rwlj_to_lower(num.data[i] - 'a')
-                       : cast(u8)(num.data[i] - '0');
-        res += cast(usize) value * mul;
+    for (isize i = s.len - 1; i >= 0 && base == 16; i -= 1) {
+        u8 value = rwlj_is_alpha(s.data[i])
+                       ? cast(u8)(rwlj_to_lower(s.data[i]) - 'a' + 10)
+                       : cast(u8)(s.data[i] - '0');
+        res += value * mul;
         mul *= base;
     }
 
