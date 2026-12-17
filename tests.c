@@ -879,7 +879,6 @@ test_array(void)
         );
     }
 
-    // TODO: clean this up
     TEST(
         "Doesn't resize dynamic array past arena's total size after previous "
         "allocations"
@@ -2057,13 +2056,13 @@ test_string_builder(void)
         rwlj_testing_expect_value_string(s, expected);
     }
 
+    TEST("Doesnt' write past buffer")
+    {
 #define TEST_STRING                                                            \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"       \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"       \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"       \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    TEST("Doesnt' write past buffer")
-    {
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
@@ -2975,6 +2974,28 @@ test_socket(void)
             rwlj_socket_endpoint_from_string(
                 STRING("[2001:0db8:6ffa:8939:163b:4cab:98bf:070a]:65355"),
                 &endpoint
+            ),
+            0
+        );
+        rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV6);
+        rwlj_testing_expect_value(endpoint.port, 65355);
+
+        for (usize i = 0; i < rwlj_count_of(expected); i += 1) {
+            rwlj_testing_expect(endpoint.IPV6.u8[i] == expected[i]);
+        }
+    }
+
+    TEST("Parses compressed bracketed IPv6 endpoints with ports")
+    {
+        rwljSocket_Endpoint endpoint = { 0 };
+        u8 expected[] = {
+            0x20, 0x01, 0x0d, 0xb8, 0x6f, 0xfa, 0x89, 0x39,
+            0x00, 0x00, 0x00, 0x00, 0x98, 0xbf, 0x07, 0x0a,
+        };
+
+        rwlj_testing_expect_value(
+            rwlj_socket_endpoint_from_string(
+                STRING("[2001:0db8:6ffa:8939::98bf:070a]:65355"), &endpoint
             ),
             0
         );

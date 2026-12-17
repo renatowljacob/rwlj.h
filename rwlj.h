@@ -74,8 +74,6 @@
 #include <winsock2.h>
 #endif
 
-// TODO: basic Linux/Windows networking
-
 // TODO: pthreads / windows.h (?)
 
 /*
@@ -3410,7 +3408,6 @@ rwlj_socket_end(void)
     WSACleanup();
 }
 
-// TODO: Propagate setsockopt error
 rwljSocket
 __rwlj_socket_create(
     rwljSocket_Family family,
@@ -3593,7 +3590,8 @@ __rwlj_fill_sockaddr(
     return 0;
 }
 
-// TODO: Propagate socket inheritability to connection sockets (?)
+// TODO: Propagate socket inheritability to connection sockets (is this a good
+// idea?)
 
 isize
 __rwlj_socket_connect(rwljSocket socket, rwljSocket_Endpoint const *to)
@@ -6211,7 +6209,6 @@ rwlj_time_unix_now(void)
     return 0;
 }
 
-// TODO: Implement this
 rwljDuration
 rwlj_time_sleep(rwljDuration time)
 {
