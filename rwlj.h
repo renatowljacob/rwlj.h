@@ -1095,12 +1095,10 @@ typedef struct rwljSocket_Endpoint {
 void rwlj_socket_begin(void);
 void rwlj_socket_end(void);
 
-#define rwlj_socket_network_byte_order_usize(x) htobe64(x)
-#define rwlj_socket_host_byte_order_usize(x)    be64toh(x)
-#define rwlj_socket_network_byte_order_u32(x)   htobe32(x)
-#define rwlj_socket_host_byte_order_u32(x)      be32toh(x)
-#define rwlj_socket_network_byte_order_u16(x)   htobe16(x)
-#define rwlj_socket_host_byte_order_u16(x)      be16toh(x)
+#define rwlj_socket_network_byte_order_u32(x)   htonl(x)
+#define rwlj_socket_host_byte_order_u32(x)      ntohl(x)
+#define rwlj_socket_network_byte_order_u16(x)   htons(x)
+#define rwlj_socket_host_byte_order_u16(x)      ntohl(x)
 
 #ifdef RWLJ_OS_LINUX
 #define rwlj_socket_is_valid(socket) ((socket).fd.i != -1)
