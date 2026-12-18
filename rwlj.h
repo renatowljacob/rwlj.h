@@ -1089,17 +1089,8 @@ typedef struct rwljSocket_Endpoint {
     };
 } rwljSocket_Endpoint;
 
-#define RWLJ_SOCKET_IPV4_LOOPBACK                                              \
-    cast(rwljSocket_Endpoint)                                                  \
-    {                                                                          \
-        .IPV4.u8 = { 127, 0, 0, 1 }                                            \
-    }
-
-#define RWLJ_SOCKET_IPV6_LOOPBACK                                              \
-    cast(rwljSocket_Endpoint)                                                  \
-    {                                                                          \
-        .IPV6.u16 = { [7] = 1 }                                                \
-    }
+#define RWLJ_SOCKET_IPV4_LOOPBACK { 127, 0, 0, 1 }
+#define RWLJ_SOCKET_IPV6_LOOPBACK { [7] = 1 }
 
 void rwlj_socket_begin(void);
 void rwlj_socket_end(void);
@@ -3050,7 +3041,7 @@ rwlj_socket_endpoint_loopback(
 {
     switch (family) {
     case RWLJ_SOCKET_FAMILY_IPV4: {
-        u8 loopback[] = { 127, 0, 0, 1 };
+        u8 loopback[] = RWLJ_SOCKET_IPV4_LOOPBACK;
         for (isize i = 0, n = rwlj_count_of(loopback); i < n; i += 1) {
             endpoint->IPV4.u8[i] = loopback[i];
         }
@@ -3058,7 +3049,7 @@ rwlj_socket_endpoint_loopback(
         break;
     }
     case RWLJ_SOCKET_FAMILY_IPV6: {
-        u16 loopback[8] = { [7] = 1 };
+        u16 loopback[8] = RWLJ_SOCKET_IPV6_LOOPBACK;
         for (isize i = 0, n = rwlj_count_of(loopback); i < n; i += 1) {
             endpoint->IPV4.u16[i] = loopback[i];
         }
@@ -4019,7 +4010,7 @@ rwlj_socket_udp_close(rwljSocket_UDP socket)
 #endif
 
 /*
- *  rwljStrings procedures
+ *  rwljString procedures
  */
 
 isize
