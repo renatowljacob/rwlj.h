@@ -1053,7 +1053,7 @@ enum rwljSocket_Error {
     RWLJ_SOCKET_ERROR_HOST_UNREACHABLE = WSAEHOSTUNREACH,
 };
 #endif
-typedef isize rwljSocket_Error;
+typedef i32 rwljSocket_Error;
 
 struct rwljSocket_Option_Args {
     rwljSocket_Option options;
@@ -1082,6 +1082,18 @@ typedef struct rwljSocket_Endpoint {
         } IPV6;
     };
 } rwljSocket_Endpoint;
+
+#define RWLJ_SOCKET_IPV4_LOOPBACK                                              \
+    cast(rwljSocket_Endpoint)                                                  \
+    {                                                                          \
+        .IPV4.u8 = { 127, 0, 0, 1 }                                            \
+    }
+
+#define RWLJ_SOCKET_IPV6_LOOPBACK                                              \
+    cast(rwljSocket_Endpoint)                                                  \
+    {                                                                          \
+        .IPV6.u16 = { [7] = 1 }                                                \
+    }
 
 void rwlj_socket_begin(void);
 void rwlj_socket_end(void);
@@ -1131,11 +1143,24 @@ rwlj_socket_unix_create(rwljSocket_Type type, rwljSocket_Error *error);
 isize
 __rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args);
 
-isize
+enum rwljSocket_Endpoint_Error {
+    RWLJ_SOCKET_ENDPOINT_ERROR_NONE = 0,
+    RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS,
+    RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_PORT,
+    RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_FAMILY,
+};
+typedef isize rwljSocket_Endpoint_Error;
+
+rwljSocket_Endpoint_Error
 rwlj_socket_endpoint_from_string(rwljString s, rwljSocket_Endpoint *endpoint);
-isize rwlj_socket_endpoint_from_string_port(
+rwljSocket_Endpoint_Error rwlj_socket_endpoint_from_string_port(
     rwljString s,
     u16 port,
+    rwljSocket_Endpoint *endpoint
+);
+rwljSocket_Endpoint_Error rwlj_socket_endpoint_loopback(
+    u16 port,
+    rwljSocket_Family family,
     rwljSocket_Endpoint *endpoint
 );
 
@@ -2837,8 +2862,9 @@ rwlj_file_delete(rwljString path)
 
 // TODO: Propagate socket inheritability to connection sockets (is this a good
 // idea?)
+// TODO: Error handling (the address might contain bogus values)
 
-void
+rwljSocket_Endpoint_Error
 __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
 {
     switch (cast(enum rwljSocket_Family) address->kind) {
@@ -2860,7 +2886,11 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
                 part = rwlj_string(&s, start, s.len);
             }
 
-            address->IPV4.u8[i] = cast(u8) rwlj_conv_u64_from_string(part, 'u');
+            u64 x = rwlj_conv_u64_from_string(part, 'u');
+            if (x > RWLJ_U8_MAX) {
+                return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
+            }
+            address->IPV4.u8[i] = cast(u8) x;
             start += end + 1;
         }
 
@@ -2904,10 +2934,17 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
         }
 
         // Sum parts
+        bool zero_compressed = false;
         for (isize i = 0, j = 0, n = parts_len; i < n; i += 1) {
-            // Run of zeroes (i.e. xx::xx...)
+            // Zero compression (i.e. xx::xx...)
             //                       ^
             if (parts[i].len == 0) {
+                // Double zero compression, invalid address
+                if (zero_compressed) {
+                    return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
+                }
+                zero_compressed = true;
+
                 isize parts_non_zeroed = parts_len - 1;
                 isize parts_zeroed = rwlj_count_of(parts) - parts_non_zeroed;
                 j += parts_zeroed;
@@ -2915,7 +2952,11 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
                 continue;
             }
 
-            u16 x = cast(u16) rwlj_conv_u64_from_string(parts[i], 'x');
+            u64 x = rwlj_conv_u64_from_string(parts[i], 'x');
+            // Is this even possible?
+            if (x > RWLJ_U16_MAX) {
+                return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
+            }
             address->IPV6.u8[(j * 2)] = cast(u8)(x >> 8);
             address->IPV6.u8[(j * 2) + 1] = cast(u8)(x & 0xFF);
             j += 1;
@@ -2927,18 +2968,18 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
         rwlj_not_implemented();
     }
 
-    return;
+    return RWLJ_SOCKET_ENDPOINT_ERROR_NONE;
 }
 
-isize
+rwljSocket_Endpoint_Error
 rwlj_socket_endpoint_from_string(rwljString s, rwljSocket_Endpoint *endpoint)
 {
     if (s.len <= 0 || s.len > RWLJ_IPV6_MAX_ADDRESS_PORT_LEN) {
-        return -1;
+        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
     }
 
     endpoint->kind = RWLJ_SOCKET_FAMILY_IPV4;
-    if (!rwlj_string_contains(rwlj_string(&s, 0, 4), STRING("."))) {
+    if (rwlj_string_count(s, STRING(":")) >= 2) {
         endpoint->kind = RWLJ_SOCKET_FAMILY_IPV6;
     }
 
@@ -2946,17 +2987,16 @@ rwlj_socket_endpoint_from_string(rwljString s, rwljSocket_Endpoint *endpoint)
     usize port =
         rwlj_conv_u64_from_string(rwlj_string(&s, port_start + 1, s.len), 'u');
     if (port > RWLJ_U16_MAX) {
-        return -1;
+        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_PORT;
     }
+    endpoint->port = rwlj_socket_network_byte_order_u16(cast(u16) port);
 
-    __rwlj_socket_extract_address(rwlj_string(&s, 0, port_start), endpoint);
-
-    endpoint->port = cast(u16) port;
-
-    return 0;
+    return __rwlj_socket_extract_address(
+        rwlj_string(&s, 0, port_start), endpoint
+    );
 }
 
-isize
+rwljSocket_Endpoint_Error
 rwlj_socket_endpoint_from_string_port(
     rwljString s,
     u16 port,
@@ -2964,17 +3004,50 @@ rwlj_socket_endpoint_from_string_port(
 )
 {
     if (s.len <= 0 || s.len > RWLJ_IPV6_MAX_ADDRESS_LEN) {
-        return -1;
+        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
     }
 
-    endpoint->port = cast(u16) port;
+    endpoint->port = rwlj_socket_network_byte_order_u16(cast(u16) port);
     endpoint->kind = RWLJ_SOCKET_FAMILY_IPV4;
-    if (!rwlj_string_contains(rwlj_string(&s, 0, 4), STRING("."))) {
+    if (rwlj_string_count(s, STRING(":")) >= 2) {
         endpoint->kind = RWLJ_SOCKET_FAMILY_IPV6;
     }
-    __rwlj_socket_extract_address(s, endpoint);
 
-    return 0;
+    return __rwlj_socket_extract_address(s, endpoint);
+}
+
+rwljSocket_Endpoint_Error
+rwlj_socket_endpoint_loopback(
+    u16 port,
+    rwljSocket_Family family,
+    rwljSocket_Endpoint *endpoint
+)
+{
+    switch (family) {
+    case RWLJ_SOCKET_FAMILY_IPV4: {
+        u8 loopback[] = { 127, 0, 0, 1 };
+        for (isize i = 0, n = rwlj_count_of(loopback); i < n; i += 1) {
+            endpoint->IPV4.u8[i] = loopback[i];
+        }
+
+        break;
+    }
+    case RWLJ_SOCKET_FAMILY_IPV6: {
+        u16 loopback[8] = { [7] = 1 };
+        for (isize i = 0, n = rwlj_count_of(loopback); i < n; i += 1) {
+            endpoint->IPV4.u16[i] = loopback[i];
+        }
+
+        break;
+    }
+    default:
+        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_FAMILY;
+    }
+
+    endpoint->port = rwlj_socket_network_byte_order_u16(port);
+    endpoint->kind = family;
+
+    return RWLJ_SOCKET_ENDPOINT_ERROR_NONE;
 }
 
 #ifdef RWLJ_OS_LINUX
@@ -5359,6 +5432,9 @@ rwlj_conv_string_from_f64(rwljSlice_U8 buf, f64 number, u8 fmt, i64 precision)
 
     return cast(isize)(bf - cast(char *) buf.data);
 }
+
+// TODO: We probably should do a sanity check before converting (the string
+// might contain invalid characters for the base)
 
 i64
 rwlj_conv_i64_from_string(rwljString s)

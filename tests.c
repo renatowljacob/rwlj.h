@@ -2880,130 +2880,301 @@ test_socket(void)
 
     TEST("Parses IPv4 addresses in network byte order")
     {
-        rwljSocket_Endpoint endpoint = { 0 };
-        u8 expected[] = { 127, 0, 0, 1 };
-
-        rwlj_testing_expect_value(
-            rwlj_socket_endpoint_from_string_port(
-                STRING("127.0.0.1"), 65355, &endpoint
-            ),
-            0
-        );
-        rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV4);
-        rwlj_testing_expect_value(endpoint.port, 65355);
-
-        for (usize i = 0; i < rwlj_count_of(expected); i += 1) {
-            rwlj_testing_expect(endpoint.IPV4.u8[i] == expected[i]);
-        }
-    }
-
-    TEST("Parses IPv4 endpoints with ports")
-    {
-        rwljSocket_Endpoint endpoint = { 0 };
-        u8 expected[] = { 255, 255, 255, 255 };
-
-        rwlj_testing_expect_value(
-            rwlj_socket_endpoint_from_string(
-                STRING("255.255.255.255:65355"), &endpoint
-            ),
-            0
-        );
-        rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV4);
-        rwlj_testing_expect_value(endpoint.port, 65355);
-
-        for (usize i = 0; i < rwlj_count_of(expected); i += 1) {
-            rwlj_testing_expect(endpoint.IPV4.u8[i] == expected[i]);
-        }
-    }
-
-    TEST("Parses full IPv6 addresses in network byte order")
-    {
-        rwljSocket_Endpoint endpoint = { 0 };
-        u8 expected[] = {
-            0x20, 0x01, 0x0d, 0xb8, 0x6f, 0xfa, 0x89, 0x39,
-            0x16, 0x3b, 0x4c, 0xab, 0x98, 0xbf, 0x07, 0x0a,
+        struct rwljTest_IPV4 {
+            rwljString address;
+            u8 expected_bytes[4];
         };
 
-        rwlj_testing_expect_value(
-            rwlj_socket_endpoint_from_string_port(
+        struct rwljTest_IPV4 test_ipv4_valid[] = {
+            { STRING("127.0.0.1"), { 127, 0, 0, 1 } },
+            { STRING("255.255.255.0"), { 255, 255, 255, 0 } },
+            { STRING("0.0.0.0"), { 0, 0, 0, 0 } },
+            { STRING("255.256.255.0"), { 255, 256, 255, 0 } },
+        };
+
+        struct rwljTest_IPV4 test_ipv4_invalid[] = {
+            { STRING("255.256.255.0"), { 0 } },
+        };
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv4_valid); i < n; i += 1) {
+            struct rwljTest_IPV4 test = test_ipv4_valid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+            rwlj_testing_expect_value(
+                rwlj_socket_endpoint_from_string_port(
+                    test.address, 8080, &endpoint
+                ),
+                0
+            );
+            rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV4);
+            rwlj_testing_expect_value(endpoint.port, 8080);
+
+            for (usize i = 0; i < rwlj_count_of(test.expected_bytes); i += 1) {
+                rwlj_testing_expect(
+                    endpoint.IPV4.u8[i] == test.expected_bytes[i]
+                );
+            }
+        }
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv4_invalid); i < n; i += 1) {
+            struct rwljTest_IPV4 test = test_ipv4_invalid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+
+            rwlj_testing_expect_value(
+                rwlj_socket_endpoint_from_string_port(
+                    test.address, 8080, &endpoint
+                ),
+                -1
+            );
+        }
+    }
+
+    TEST("Parses IPv4 addresses with ports")
+    {
+        struct rwljTest_IPV4 {
+            rwljString address;
+            struct {
+                u8 bytes[4];
+                u64 port;
+            } expected;
+        };
+
+        struct rwljTest_IPV4 test_ipv4_valid[] = {
+            { STRING("127.0.0.1:65355"), { { 127, 0, 0, 1 }, 65355 } },
+            { STRING("255.255.255.0:80"), { { 255, 255, 255, 0 }, 8080 } },
+            { STRING("0.0.0.0:8080"), { { 0, 0, 0, 0 }, 8000 } },
+            { STRING("255.255.255.255:8080"), { { 0, 0, 0, 0 }, 8000 } },
+        };
+
+        struct rwljTest_IPV4 test_ipv4_invalid[] = {
+            { STRING("255.256.255.0:65355"), { { 0 }, 0 } },
+            { STRING("255.255.255.0:0"), { { 0 }, 0 } },
+            { STRING("255.255.255.0:65356"), { { 0 }, 0 } },
+        };
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv4_valid); i < n; i += 1) {
+            struct rwljTest_IPV4 test = test_ipv4_valid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+            rwlj_testing_expect_value(
+                rwlj_socket_endpoint_from_string(test.address, &endpoint), 0
+            );
+            rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV4);
+            rwlj_testing_expect_value(endpoint.port, test.expected.port);
+
+            for (usize i = 0; i < rwlj_count_of(test.expected.bytes); i += 1) {
+                rwlj_testing_expect(
+                    endpoint.IPV4.u8[i] == test.expected.bytes[i]
+                );
+            }
+        }
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv4_invalid); i < n; i += 1) {
+            struct rwljTest_IPV4 test = test_ipv4_invalid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+
+            rwlj_testing_expect_value(
+                rwlj_socket_endpoint_from_string(test.address, &endpoint), -1
+            );
+        }
+    }
+
+    TEST("Parses IPv6 addresses in network byte order")
+    {
+        struct rwljTest_IPV6 {
+            rwljString address;
+            u16 expected_bytes[8];
+        };
+
+        struct rwljTest_IPV6 test_ipv6_valid[] = {
+            { STRING("::"), { 0 } },
+            { STRING("::1"), { 0, [7] = 0x01 } },
+            { STRING("1::"), { [0] = 0x01 } },
+            {
+                STRING("2001::070a"),
+                {
+                    0x2001,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8::070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa::070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa:8939::070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa:8939:163b::070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    0x163b,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa:8939:163b:4cab::070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    0x163b,
+                    0x4cab,
+                    [7] = 0x070a,
+                },
+            },
+            {
                 STRING("2001:0db8:6ffa:8939:163b:4cab:98bf:070a"),
-                65355,
-                &endpoint
-            ),
-            0
-        );
-        rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV6);
-        rwlj_testing_expect_value(endpoint.port, 65355);
-
-        for (usize i = 0; i < rwlj_count_of(expected); i += 1) {
-            rwlj_testing_expect(endpoint.IPV6.u8[i] == expected[i]);
-        }
-    }
-
-    TEST("Parses compressed IPv6 addresses")
-    {
-        rwljSocket_Endpoint endpoint = { 0 };
-        u8 expected[] = {
-            0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00, 0x4c, 0xab, 0x98, 0xbf, 0x07, 0x0a,
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    0x163b,
+                    0x4cab,
+                    0x98bf,
+                    0x070a,
+                },
+            },
         };
 
-        rwlj_testing_expect_value(
-            rwlj_socket_endpoint_from_string_port(
-                STRING("2001:0db8::4cab:98bf:070a"), 65355, &endpoint
-            ),
-            0
-        );
-        rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV6);
-        rwlj_testing_expect_value(endpoint.port, 65355);
+        struct rwljTest_IPV6 test_ipv6_invalid[] = {
+            { STRING(":1:"), { 0 } },
+            { STRING("2001::6ffa:8939:163b::98bf:070a"), { 0 } },
+            { STRING("::0db8:6ffa:8939:163b:4cab:98bf::"), { 0 } },
+        };
 
-        for (usize i = 0; i < rwlj_count_of(expected); i += 1) {
-            rwlj_testing_expect(endpoint.IPV6.u8[i] == expected[i]);
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_valid); i < n; i += 1) {
+            struct rwljTest_IPV6 test = test_ipv6_valid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+            rwlj_testing_expect_value(
+                rwlj_socket_endpoint_from_string_port(
+                    test.address, 8080, &endpoint
+                ),
+                0
+            );
+            rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV6);
+            rwlj_testing_expect_value(endpoint.port, 8080);
+
+            for (usize i = 0; i < rwlj_count_of(test.expected_bytes); i += 1) {
+                rwlj_testing_expect(
+                    endpoint.IPV6.u16[i] == test.expected_bytes[i]
+                );
+            }
+        }
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_invalid); i < n; i += 1) {
+            struct rwljTest_IPV6 test = test_ipv6_invalid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+
+            rwlj_testing_expect_value(
+                rwlj_socket_endpoint_from_string_port(
+                    test.address, 8080, &endpoint
+                ),
+                -1
+            );
         }
     }
 
     TEST("Parses bracketed IPv6 endpoints with ports")
     {
-        rwljSocket_Endpoint endpoint = { 0 };
-        u8 expected[] = {
-            0x20, 0x01, 0x0d, 0xb8, 0x6f, 0xfa, 0x89, 0x39,
-            0x16, 0x3b, 0x4c, 0xab, 0x98, 0xbf, 0x07, 0x0a,
+        struct rwljTest_IPV6 {
+            rwljString address;
+            struct {
+                u16 bytes[8];
+                u64 port;
+            } expected;
         };
 
-        rwlj_testing_expect_value(
-            rwlj_socket_endpoint_from_string(
-                STRING("[2001:0db8:6ffa:8939:163b:4cab:98bf:070a]:65355"),
-                &endpoint
-            ),
-            0
-        );
-        rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV6);
-        rwlj_testing_expect_value(endpoint.port, 65355);
+        // The formatting on this one is horrible (if you wrap lines), but bear
+        // with me
+        struct rwljTest_IPV6 test_ipv6_valid[] = {
+            { STRING("[::]:8080"), .expected = { { 0 }, 8080 } },
+            { STRING("[::1]:8080"), .expected = { { 0, [7] = 0x01 }, 8080 } },
+            { STRING("[1::]:8080"), .expected = { { [0] = 0x01 }, 8080 } },
+            {
+                STRING("[2001::070a]:8080"),
+                .expected = { { 0x2001, [7] = 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8::070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, [7] = 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8:6ffa::070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, [7] = 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8:6ffa:8939::070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, [7] = 0x070a }, 8080 }
+            },
+            {
+                STRING("[2001:0db8:6ffa:8939:163b::070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, [7] = 0x070a }, 8080 }
+            },
+            {
+                STRING("[2001:0db8:6ffa:8939:163b:4cab::070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, [7] = 0x070a }, 8080 }
+            },
+            {
+                STRING("[2001:0db8:6ffa:8939:163b:4cab:98bf:070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, 0x98bf, 0x070a }, 8080 }
+            },
+        };
 
-        for (usize i = 0; i < rwlj_count_of(expected); i += 1) {
-            rwlj_testing_expect(endpoint.IPV6.u8[i] == expected[i]);
+        struct rwljTest_IPV6 test_ipv6_invalid[] = {
+            { STRING("[::1]:0"), { 0 } },
+            { STRING("[::1]:65356"), { 0 } },
+            { STRING("[:1:]:8080"), { 0 } },
+            { STRING("[2001::6ffa:8939:163b::98bf:070a]:8000"), { 0 } },
+            { STRING("[::0db8:6ffa:8939:163b:4cab:98bf::]:80"), { 0 } },
+        };
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_valid); i < n; i += 1) {
+            struct rwljTest_IPV6 test = test_ipv6_valid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+            rwlj_testing_expect_value(
+                rwlj_socket_endpoint_from_string(test.address, &endpoint), 0
+            );
+            rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV6);
+            rwlj_testing_expect_value(endpoint.port, 8080);
+
+            for (usize i = 0; i < rwlj_count_of(test.expected.bytes); i += 1) {
+                rwlj_testing_expect(
+                    endpoint.IPV6.u16[i] == test.expected.bytes[i]
+                );
+            }
         }
-    }
 
-    TEST("Parses compressed bracketed IPv6 endpoints with ports")
-    {
-        rwljSocket_Endpoint endpoint = { 0 };
-        u8 expected[] = {
-            0x20, 0x01, 0x0d, 0xb8, 0x6f, 0xfa, 0x89, 0x39,
-            0x00, 0x00, 0x00, 0x00, 0x98, 0xbf, 0x07, 0x0a,
-        };
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_invalid); i < n; i += 1) {
+            struct rwljTest_IPV6 test = test_ipv6_invalid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
 
-        rwlj_testing_expect_value(
-            rwlj_socket_endpoint_from_string(
-                STRING("[2001:0db8:6ffa:8939::98bf:070a]:65355"), &endpoint
-            ),
-            0
-        );
-        rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV6);
-        rwlj_testing_expect_value(endpoint.port, 65355);
-
-        for (usize i = 0; i < rwlj_count_of(expected); i += 1) {
-            rwlj_testing_expect(endpoint.IPV6.u8[i] == expected[i]);
+            rwlj_testing_expect_value(
+                rwlj_socket_endpoint_from_string(test.address, &endpoint), -1
+            );
         }
     }
 }
