@@ -85,37 +85,57 @@ test_conversion(void)
 
     TEST("Converts signed integers from strings")
     {
-        rwlj_testing_expect_value(rwlj_conv_i64_from_string(STRING("0")), 0);
+        bool ok = false;
+
         rwlj_testing_expect_value(
-            rwlj_conv_i64_from_string(STRING("123456789")), 123456789
+            rwlj_conv_i64_from_string(STRING("0"), &ok), 0
         );
+        rwlj_testing_expect(ok);
+
         rwlj_testing_expect_value(
-            rwlj_conv_i64_from_string(STRING("-123456789")), -123456789
+            rwlj_conv_i64_from_string(STRING("123456789"), &ok), 123456789
         );
+        rwlj_testing_expect(ok);
+
+        rwlj_testing_expect_value(
+            rwlj_conv_i64_from_string(STRING("-123456789"), &ok), -123456789
+        );
+        rwlj_testing_expect(ok);
     }
 
     TEST("Converts unsigned decimal integers from strings")
     {
+        bool ok = false;
+
         rwlj_testing_expect_value(
-            rwlj_conv_u64_from_string(STRING("0"), 'u'), 0
+            rwlj_conv_u64_from_string(STRING("0"), 'u', &ok), 0
         );
+        rwlj_testing_expect(ok);
+
         rwlj_testing_expect_value(
-            rwlj_conv_u64_from_string(STRING("123456789"), 'u'), 123456789
+            rwlj_conv_u64_from_string(STRING("123456789"), 'u', &ok), 123456789
         );
+        rwlj_testing_expect(ok);
     }
 
     TEST("Converts unsigned hexadecimal integers from strings")
     {
+        bool ok = false;
+
         rwlj_testing_expect_value(
-            rwlj_conv_u64_from_string(STRING("0db8"), 'x'), 3512
+            rwlj_conv_u64_from_string(STRING("0db8"), 'x', &ok), 3512
         );
+        rwlj_testing_expect(ok);
     }
 
     TEST("Converts unsigned binary integers from strings")
     {
+        bool ok = false;
+
         rwlj_testing_expect_value(
-            rwlj_conv_u64_from_string(STRING("101010"), 'b'), 42
+            rwlj_conv_u64_from_string(STRING("101010"), 'b', &ok), 42
         );
+        rwlj_testing_expect(ok);
     }
 }
 
@@ -2865,7 +2885,7 @@ rwlj_test_file_is_closed(rwljFile file)
 {
 #ifdef RWLJ_OS_LINUX
     errno = 0;
-    return fcntl(cast(i32) file.handle.i, F_GETFD) == -1 && errno == EBADF;
+    return fcntl(cast(i32) file.fd.i, F_GETFD) == -1 && errno == EBADF;
 #else
     SetLastError(ERROR_SUCCESS);
     return GetFileType(file.handle.p) == FILE_TYPE_UNKNOWN &&
@@ -2882,7 +2902,7 @@ test_socket(void)
     {
         struct rwljTest_IPV4 {
             rwljString address;
-            u8 expected_bytes[4];
+            u64 expected_bytes[4];
         };
 
         struct rwljTest_IPV4 test_ipv4_valid[] = {
@@ -2910,7 +2930,7 @@ test_socket(void)
 
             for (usize i = 0; i < rwlj_count_of(test.expected_bytes); i += 1) {
                 rwlj_testing_expect(
-                    endpoint.IPV4.u8[i] == test.expected_bytes[i]
+                    endpoint.IPV4.u8[i] == cast(u8) test.expected_bytes[i]
                 );
             }
         }
@@ -2933,7 +2953,7 @@ test_socket(void)
         struct rwljTest_IPV4 {
             rwljString address;
             struct {
-                u8 bytes[4];
+                u64 bytes[4];
                 u64 port;
             } expected;
         };
@@ -2962,7 +2982,7 @@ test_socket(void)
 
             for (usize i = 0; i < rwlj_count_of(test.expected.bytes); i += 1) {
                 rwlj_testing_expect(
-                    endpoint.IPV4.u8[i] == test.expected.bytes[i]
+                    endpoint.IPV4.u8[i] == cast(u8) test.expected.bytes[i]
                 );
             }
         }
@@ -3145,11 +3165,11 @@ test_socket(void)
         };
 
         struct rwljTest_IPV6 test_ipv6_invalid[] = {
-            { STRING("[::1]:0"), { 0 } },
-            { STRING("[::1]:65356"), { 0 } },
-            { STRING("[:1:]:8080"), { 0 } },
-            { STRING("[2001::6ffa:8939:163b::98bf:070a]:8000"), { 0 } },
-            { STRING("[::0db8:6ffa:8939:163b:4cab:98bf::]:80"), { 0 } },
+            { STRING("[::1]:0"), { { 0 }, 0 } },
+            { STRING("[::1]:65356"), { { 0 }, 0 } },
+            { STRING("[:1:]:8080"), { { 0 }, 0 } },
+            { STRING("[2001::6ffa:8939:163b::98bf:070a]:8000"), { { 0 }, 0 } },
+            { STRING("[::0db8:6ffa:8939:163b:4cab:98bf::]:80"), { { 0 }, 0 } },
         };
 
         for (isize i = 0, n = rwlj_count_of(test_ipv6_valid); i < n; i += 1) {
@@ -3195,7 +3215,7 @@ test_file(void)
             rwlj_file_test_path, RWLJ_FILE_CREATE | RWLJ_FILE_WRITE
         );
 
-        rwlj_testing_expect(file.handle.i != -1);
+        rwlj_testing_expect(file.fd.i != -1);
         rwlj_testing_expect_value(
             rwlj_file_write(
                 file,
@@ -3209,7 +3229,7 @@ test_file(void)
         rwlj_testing_expect(rwlj_test_file_is_closed(file));
 
         file = rwlj_file_open(rwlj_file_test_path, RWLJ_FILE_READ);
-        rwlj_testing_expect(file.handle.i != -1);
+        rwlj_testing_expect(file.fd.i != -1);
         rwlj_testing_expect_value(
             rwlj_file_read(
                 file,
@@ -3231,7 +3251,7 @@ test_file(void)
             rwlj_file_test_path, RWLJ_FILE_APPEND | RWLJ_FILE_READ
         );
 
-        rwlj_testing_expect(file.handle.i != -1);
+        rwlj_testing_expect(file.fd.i != -1);
         rwlj_testing_expect_value(
             rwlj_file_write(
                 file,
@@ -3262,7 +3282,7 @@ test_file(void)
     TEST("Rejects empty paths")
     {
         rwljFile file = rwlj_file_open(STRING(""), RWLJ_FILE_READ);
-        rwlj_testing_expect(file.handle.i == -1);
+        rwlj_testing_expect(file.fd.i == -1);
     }
 
     rwlj_file_delete(rwlj_file_test_path);
