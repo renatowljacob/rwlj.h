@@ -2916,21 +2916,27 @@ test_socket(void)
             { STRING("255.256.255.0"), { 0 } },
         };
 
+        u16 port = 8080;
+        u16 expected_port = rwlj_socket_network_byte_order_u16(port);
         for (isize i = 0, n = rwlj_count_of(test_ipv4_valid); i < n; i += 1) {
             struct rwljTest_IPV4 test = test_ipv4_valid[i];
             rwljSocket_Endpoint endpoint = { 0 };
-            rwlj_testing_expect_value(
+            rwlj_testing_expect_valuef(
                 rwlj_socket_endpoint_from_string_port(
-                    test.address, 8080, &endpoint
+                    test.address, port, &endpoint
                 ),
-                0
+                0,
+                "iteration %d failed",
+                i
             );
             rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV4);
-            rwlj_testing_expect_value(endpoint.port, 8080);
+            rwlj_testing_expect_value(endpoint.port, expected_port);
 
             for (usize i = 0; i < rwlj_count_of(test.expected_bytes); i += 1) {
-                rwlj_testing_expect(
-                    endpoint.IPV4.u8[i] == cast(u8) test.expected_bytes[i]
+                rwlj_testing_expectf(
+                    endpoint.IPV4.u8[i] == cast(u8) test.expected_bytes[i],
+                    "iteration %d failed",
+                    i
                 );
             }
         }
@@ -2941,7 +2947,7 @@ test_socket(void)
 
             rwlj_testing_expect_value(
                 rwlj_socket_endpoint_from_string_port(
-                    test.address, 8080, &endpoint
+                    test.address, port, &endpoint
                 ),
                 -1
             );

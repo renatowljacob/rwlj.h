@@ -2725,12 +2725,10 @@ rwljFile *
 rwlj_get_file_standard(rwljFile_Standard std)
 {
     if (!__rwlj_file_standard_is_set) {
-        __rwlj_file_standard[RWLJ_STDIN].fd.p =
-            GetStdHandle(STD_INPUT_HANDLE);
+        __rwlj_file_standard[RWLJ_STDIN].fd.p = GetStdHandle(STD_INPUT_HANDLE);
         __rwlj_file_standard[RWLJ_STDOUT].fd.p =
             GetStdHandle(STD_OUTPUT_HANDLE);
-        __rwlj_file_standard[RWLJ_STDERR].fd.p =
-            GetStdHandle(STD_ERROR_HANDLE);
+        __rwlj_file_standard[RWLJ_STDERR].fd.p = GetStdHandle(STD_ERROR_HANDLE);
     }
 
     return &__rwlj_file_standard[std];
@@ -2822,11 +2820,7 @@ rwlj_file_write(rwljFile file, rwljSlice_U8 slice)
 
     DWORD bytes_written = 0;
     if (!WriteFile(
-            file.fd.p,
-            slice.data,
-            cast(DWORD) slice.len,
-            &bytes_written,
-            NULL
+            file.fd.p, slice.data, cast(DWORD) slice.len, &bytes_written, NULL
         )) {
         return -1;
     }
@@ -3220,7 +3214,11 @@ rwlj_socket_tcp_accept_peer(
         socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
         rwlj_socket_assign_fd(
             connection_socket,
-            accept(rwlj_socket_to_fd(socket), cast(struct sockaddr *) & addr, &addrlen)
+            accept(
+                rwlj_socket_to_fd(socket),
+                cast(struct sockaddr *) & addr,
+                &addrlen
+            )
         );
 
         peer->kind = RWLJ_SOCKET_FAMILY_IPV4;
@@ -3260,8 +3258,7 @@ rwlj_socket_tcp_recv(
     i32 len = cast(i32) buf.len;
 #endif
 
-    isize res =
-        recv(rwlj_socket_to_fd(socket), data, len, 0);
+    isize res = recv(rwlj_socket_to_fd(socket), data, len, 0);
     bool failed = res == -1;
     if (failed && error != NULL) {
         *error = errno;
@@ -3285,8 +3282,7 @@ rwlj_socket_tcp_send(
     i32 len = cast(i32) buf.len;
 #endif
 
-    isize res =
-        send(rwlj_socket_to_fd(socket), data, len, 0);
+    isize res = send(rwlj_socket_to_fd(socket), data, len, 0);
     bool failed = res == -1;
     if (failed && error != NULL) {
         *error = errno;
@@ -3313,14 +3309,7 @@ rwlj_socket_udp_recv(
 
     isize res = 0;
     if (from == NULL) {
-        res = recvfrom(
-            rwlj_socket_to_fd(socket),
-            data,
-            len,
-            0,
-            NULL,
-            NULL
-        );
+        res = recvfrom(rwlj_socket_to_fd(socket), data, len, 0, NULL, NULL);
     } else {
         struct sockaddr_storage addr = { 0 };
         socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
@@ -3374,9 +3363,7 @@ rwlj_socket_udp_send(
 
     isize res = 0;
     if (to == NULL) {
-        res = sendto(
-            rwlj_socket_to_fd(socket), data, len, 0, NULL, 0
-        );
+        res = sendto(rwlj_socket_to_fd(socket), data, len, 0, NULL, 0);
     } else {
         struct sockaddr_storage addr = { 0 };
         socklen_t addrlen = cast(socklen_t) rwlj_size_of(struct sockaddr_in);
@@ -3665,7 +3652,10 @@ __rwlj_socket_create(
 }
 
 rwljSocket_Error
-__rwlj_socket_set_option(rwljFile_Descriptor socket_fd, struct rwljSocket_Option_Args args)
+__rwlj_socket_set_option(
+    rwljFile_Descriptor socket_fd,
+    struct rwljSocket_Option_Args args
+)
 {
     rwljSocket_Error err = 0;
 
@@ -3687,7 +3677,7 @@ __rwlj_socket_set_option(rwljFile_Descriptor socket_fd, struct rwljSocket_Option
                 rwlj_fd_get(socket_fd),
                 SOL_SOCKET,
                 map.define_value,
-                cast(char *)&optval,
+                cast(char *) & optval,
                 cast(socklen_t) rwlj_size_of(optval)
             );
             bool failed = res == -1;
@@ -3706,7 +3696,7 @@ __rwlj_socket_set_option(rwljFile_Descriptor socket_fd, struct rwljSocket_Option
             rwlj_fd_get(socket_fd),
             SOL_SOCKET,
             SO_LINGER,
-            cast(char *) &optval,
+            cast(char *) & optval,
             cast(socklen_t) rwlj_size_of(optval)
         );
         bool failed = res == -1;
@@ -6282,13 +6272,28 @@ rwlj_time_unix_since(i64 t)
 #define rwlj_testing_printf(...)                                               \
     do {                                                                       \
         rwlj_testing_printf_info();                                            \
+        rwlj_printf(__VA_ARGS__);                                              \
+    } while (false)
+
+#define rwlj_testing_printfln(...)                                             \
+    do {                                                                       \
+        rwlj_testing_printf_info();                                            \
         rwlj_printfln(__VA_ARGS__);                                            \
     } while (false)
 
 #define rwlj_testing_expect(condition)                                         \
     do {                                                                       \
         if (!(condition)) {                                                    \
-            rwlj_testing_printf("Expected %s to be true", #condition);         \
+            rwlj_testing_printfln("Expected %s to be true", #condition);       \
+            success = false;                                                   \
+        }                                                                      \
+    } while (false)
+
+#define rwlj_testing_expectf(condition, ...)                                   \
+    do {                                                                       \
+        if (!(condition)) {                                                    \
+            rwlj_testing_printf("Expected %s to be true: ", #condition);       \
+            rwlj_printfln(__VA_ARGS__);                                        \
             success = false;                                                   \
         }                                                                      \
     } while (false)
@@ -6307,7 +6312,7 @@ __rwlj_testing_expect_value_i64(
 {
     if (value != expected) {
         rwlj_printf("\t[%s:%d:%s()]: ", file, line, proc);
-        rwlj_printfln("Expected %ld, got %ld", expected, value);
+        rwlj_printf("Expected %ld, got %ld", expected, value);
         return false;
     }
 
@@ -6330,7 +6335,7 @@ __rwlj_testing_expect_value_u64(
 {
     if (value != expected) {
         rwlj_printf("\t[%s:%d:%s()]: ", file, line, proc);
-        rwlj_printfln("Expected %lu, got %lu", expected, value);
+        rwlj_printf("Expected %lu, got %lu", expected, value);
         return false;
     }
 
@@ -6353,7 +6358,7 @@ __rwlj_testing_expect_value_f64(
 {
     if (value != expected) {
         rwlj_printf("\t[%s:%d:%s()]: ", file, line, proc);
-        rwlj_printfln("Expected %f, got %f", expected, value);
+        rwlj_printf("Expected %f, got %f", expected, value);
         return false;
     }
 
@@ -6376,7 +6381,7 @@ __rwlj_testing_expect_value_string(
 {
     if (!rwlj_string_are_equal(value, expected)) {
         rwlj_printf("\t[%s:%d:%s()]: ", file, line, proc);
-        rwlj_printfln("Expected %S, got %S", expected, value);
+        rwlj_printf("Expected %S, got %S", expected, value);
         return false;
     }
 
@@ -6391,7 +6396,7 @@ __rwlj_testing_expect_value_string(
 #define rwlj_testing_expect_value_symbol(value, expected)                      \
     do {                                                                       \
         if (value != expected) {                                               \
-            rwlj_testing_printf("Expected %s, got %s", #expected, #value);     \
+            rwlj_testing_printfln("Expected %s, got %s", #expected, #value);   \
             success = false;                                                   \
         }                                                                      \
     } while (false)
@@ -6418,6 +6423,18 @@ __rwlj_testing_expect_value_string(
         if (!__rwlj_testing_expect_value(                                      \
                 value, expected, RWLJ_FILE, RWLJ_LINE, RWLJ_FUNCTION           \
             )) {                                                               \
+            rwlj_println(STRING(""));                                          \
+            success = false;                                                   \
+        }                                                                      \
+    } while (false)
+
+#define rwlj_testing_expect_valuef(value, expected, ...)                       \
+    do {                                                                       \
+        if (!__rwlj_testing_expect_value(                                      \
+                value, expected, RWLJ_FILE, RWLJ_LINE, RWLJ_FUNCTION           \
+            )) {                                                               \
+            rwlj_printf(": ");                                                 \
+            rwlj_printfln(__VA_ARGS__);                                        \
             success = false;                                                   \
         }                                                                      \
     } while (false)
