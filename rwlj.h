@@ -917,12 +917,15 @@ rwljFile __rwlj_file_standard[RWLJ_FILE_STANDARD_COUNT] = { 0 };
 bool __rwlj_file_standard_is_set = false;
 
 #ifdef RWLJ_OS_LINUX
-#define rwlj_file_to_handle(file) ((file).handle.i)
-#define rwlj_file_is_valid(file)  (rwlj_file_to_handle(file) != -1)
+#define rwlj_fd_get(fd)          ((fd).i)
+#define rwlj_fd_is_valid(fd)     (rwlj_fd_get(fd) != -1)
+#define rwlj_file_to_fd(file)    ((file).handle.i)
+#define rwlj_file_is_valid(file) (rwlj_file_to_fd(file) != -1)
 #else // RWLJ_OS_WINDOWS
-#define rwlj_file_to_handle(file) ((file).handle.p)
-#define rwlj_file_is_valid(file)                                               \
-    (rwlj_file_to_handle(file) != INVALID_HANDLE_VALUE)
+#define rwlj_fd_get(fd)          ((fd).p)
+#define rwlj_fd_is_valid(fd)     (rwlj_fd_get(fd) != INVALID_HANDLE_VALUE)
+#define rwlj_file_to_fd(file)    ((file).handle.p)
+#define rwlj_file_is_valid(file) (rwlj_file_to_fd(file) != INVALID_HANDLE_VALUE)
 #endif
 
 rwljFile *rwlj_get_file_standard(rwljFile_Standard std);
@@ -1103,14 +1106,14 @@ void rwlj_socket_end(void);
 #define rwlj_socket_host_byte_order_u16(x)    ntohl(x)
 
 #ifdef RWLJ_OS_LINUX
-#define rwlj_socket_to_handle(socket)             ((socket).fd.i)
-#define rwlj_socket_assign_handle(socket, handle) ((socket).fd.i = (handle))
-#define rwlj_socket_is_valid(socket) (rwlj_socket_to_handle(socket) != -1)
+#define rwlj_socket_to_fd(socket)          ((socket).fd.i)
+#define rwlj_socket_assign_fd(socket, _fd) ((socket).fd.i = (_fd))
+#define rwlj_socket_is_valid(socket)       (rwlj_socket_to_fd(socket) != -1)
 #else // RWLJ_OS_WINDOWS
-#define rwlj_socket_to_handle(socket)             ((socket).fd.u)
-#define rwlj_socket_assign_handle(socket, handle) ((socket).fd.u = (handle))
+#define rwlj_socket_to_fd(socket)          ((socket).fd.u)
+#define rwlj_socket_assign_fd(socket, _fd) ((socket).fd.u = (_fd))
 #define rwlj_socket_is_valid(socket)                                           \
-    (rwlj_socket_to_handle(socket) != INVALID_HANDLE_VALUE)
+    (rwlj_socket_to_fd(socket) != INVALID_HANDLE_VALUE)
 #endif
 
 rwljSocket_TCP __rwlj_socket_tcp_create(
