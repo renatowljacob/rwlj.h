@@ -3148,19 +3148,19 @@ test_socket(void)
             },
             {
                 STRING("[2001:0db8:6ffa:8939::070a]:8080"),
-                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, [7] = 0x070a }, 8080 }
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, [7] = 0x070a }, 8080, }
             },
             {
                 STRING("[2001:0db8:6ffa:8939:163b::070a]:8080"),
-                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, [7] = 0x070a }, 8080 }
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, [7] = 0x070a }, 8080, }
             },
             {
                 STRING("[2001:0db8:6ffa:8939:163b:4cab::070a]:8080"),
-                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, [7] = 0x070a }, 8080 }
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, [7] = 0x070a }, 8080, }
             },
             {
                 STRING("[2001:0db8:6ffa:8939:163b:4cab:98bf:070a]:8080"),
-                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, 0x98bf, 0x070a }, 8080 }
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, 0x98bf, 0x070a }, 8080, }
             },
         };
 
