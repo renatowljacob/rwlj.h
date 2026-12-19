@@ -902,7 +902,7 @@ typedef union rwljFile_Descriptor {
 // TODO: Since we allocate the filename anyways, put it in the struct alongside
 // the allocator (once I implement an allocator interface)
 typedef struct rwljFile {
-    rwljFile_Descriptor handle;
+    rwljFile_Descriptor fd;
 } rwljFile;
 
 enum rwljFile_Standard {
@@ -939,18 +939,19 @@ bool rwlj_file_delete(rwljString path);
  *  Sockets
  */
 
-typedef rwljFile_Descriptor rwljSocket;
+// TODO: Actually make a socket just a struct containing a file descriptor and
+// cast the others to it?
 
 typedef struct rwljSocket_Unix {
-    rwljSocket fd;
+    rwljFile_Descriptor fd;
 } rwljSocket_Unix;
 
 typedef struct rwljSocket_TCP {
-    rwljSocket fd;
+    rwljFile_Descriptor fd;
 } rwljSocket_TCP;
 
 typedef struct rwljSocket_UDP {
-    rwljSocket fd;
+    rwljFile_Descriptor fd;
 } rwljSocket_UDP;
 
 enum rwljSocket_Family {
@@ -1143,8 +1144,10 @@ rwljSocket_UDP __rwlj_socket_udp_create(
 rwljSocket_Unix
 rwlj_socket_unix_create(rwljSocket_Type type, rwljSocket_Error *error);
 
-rwljSocket_Error
-__rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args);
+rwljSocket_Error __rwlj_socket_set_option(
+    rwljFile_Descriptor socket_fd,
+    struct rwljSocket_Option_Args
+);
 #define rwlj_socket_set_option(socket, ...)                                    \
     __rwlj_socket_set_option(                                                  \
         socket,                                                                \
@@ -1231,7 +1234,7 @@ isize rwlj_socket_udp_send(
     rwljSocket_Error *error
 );
 
-isize rwlj_socket_transmit(rwljSocket dst, rwljFile src);
+isize rwlj_socket_transmit(rwljFile_Descriptor dst, rwljFile src);
 
 rwljSocket_Error
 rwlj_socket_tcp_shutdown(rwljSocket_TCP socket, rwljSocket_Shutdown end);
@@ -2623,9 +2626,9 @@ rwljFile *
 rwlj_get_file_standard(rwljFile_Standard std)
 {
     if (!__rwlj_file_standard_is_set) {
-        __rwlj_file_standard[RWLJ_STDIN].handle.i = RWLJ_STDIN;
-        __rwlj_file_standard[RWLJ_STDOUT].handle.i = RWLJ_STDOUT;
-        __rwlj_file_standard[RWLJ_STDERR].handle.i = RWLJ_STDERR;
+        __rwlj_file_standard[RWLJ_STDIN].fd.i = RWLJ_STDIN;
+        __rwlj_file_standard[RWLJ_STDOUT].fd.i = RWLJ_STDOUT;
+        __rwlj_file_standard[RWLJ_STDERR].fd.i = RWLJ_STDERR;
     }
 
     return &__rwlj_file_standard[std];
@@ -2672,7 +2675,7 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags)
     rwlj_memory_copy(filename, path.data, cast(usize) path.len);
     filename[path.len] = '\0';
 
-    file.handle.i = open(filename, file_flags, 0644);
+    file.fd.i = open(filename, file_flags, 0644);
 
     free(filename);
 
@@ -2686,7 +2689,7 @@ rwlj_file_write(rwljFile file, rwljSlice_U8 slice)
         return -1;
     }
 
-    return write(cast(i32) file.handle.i, slice.data, cast(usize) slice.len);
+    return write(cast(i32) file.fd.i, slice.data, cast(usize) slice.len);
 }
 
 isize
@@ -2696,13 +2699,13 @@ rwlj_file_read(rwljFile file, rwljSlice_U8 slice)
         return -1;
     }
 
-    return read(cast(i32) file.handle.i, slice.data, cast(usize) slice.len);
+    return read(cast(i32) file.fd.i, slice.data, cast(usize) slice.len);
 }
 
 void
 rwlj_file_close(rwljFile file)
 {
-    close(cast(i32) file.handle.i);
+    close(cast(i32) file.fd.i);
 }
 
 bool
@@ -3074,6 +3077,296 @@ rwlj_socket_endpoint_loopback(
     return RWLJ_SOCKET_ENDPOINT_ERROR_NONE;
 }
 
+rwljSocket_Endpoint_Error
+__rwlj_fill_sockaddr(
+    struct sockaddr_storage *addr,
+    rwljSocket_Endpoint const *endpoint
+)
+{
+    switch (cast(enum rwljSocket_Family) endpoint->kind) {
+    case RWLJ_SOCKET_FAMILY_IPV4: {
+        struct sockaddr_in *addr_in = cast(struct sockaddr_in *) addr;
+        addr_in->sin_family = AF_INET;
+        addr_in->sin_port = endpoint->port;
+        addr_in->sin_addr = (struct in_addr){ .s_addr = endpoint->IPV4.u32 };
+
+        break;
+    }
+    case RWLJ_SOCKET_FAMILY_IPV6: {
+        struct sockaddr_in6 *addr_in = cast(struct sockaddr_in6 *) addr;
+        addr_in->sin6_family = AF_INET6;
+        addr_in->sin6_port = endpoint->port;
+        rwlj_memory_copy(addr_in->sin6_addr.s6_addr, endpoint->IPV6.u8, 16);
+
+        break;
+    }
+    default: {
+        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_FAMILY;
+    }
+    }
+
+    return RWLJ_SOCKET_ENDPOINT_ERROR_NONE;
+}
+
+rwljSocket_Error
+__rwlj_socket_connect(rwljFile_Descriptor socket, rwljSocket_Endpoint const *to)
+{
+    if (to == NULL) {
+        return RWLJ_SOCKET_ERROR_BAD_ADDRESS;
+    }
+
+    // I wish I had good unions in this language
+    struct sockaddr_storage addr = { 0 };
+    if (__rwlj_fill_sockaddr(&addr, to) != RWLJ_SOCKET_ENDPOINT_ERROR_NONE) {
+        return RWLJ_SOCKET_ERROR_BAD_ADDRESS;
+    }
+
+    rwljSocket_Error err = 0;
+    i32 res = connect(
+        rwlj_fd_get(socket),
+        cast(struct sockaddr *) & addr,
+        cast(socklen_t) rwlj_size_of(addr)
+    );
+    bool failed = res == -1;
+    if (failed) {
+        err = errno;
+    }
+
+    return err;
+}
+
+rwljSocket_Error
+rwlj_socket_tcp_connect(rwljSocket_TCP socket, rwljSocket_Endpoint const *to)
+{
+    return __rwlj_socket_connect(socket.fd, to);
+}
+
+rwljSocket_Error
+rwlj_socket_udp_connect(rwljSocket_UDP socket, rwljSocket_Endpoint const *to)
+{
+    return __rwlj_socket_connect(socket.fd, to);
+}
+
+rwljSocket_Error
+__rwlj_socket_bind(rwljFile_Descriptor socket, rwljSocket_Endpoint const *to)
+{
+    if (to == NULL) {
+        return RWLJ_SOCKET_ERROR_BAD_ADDRESS;
+    }
+
+    struct sockaddr_storage addr = { 0 };
+    if (__rwlj_fill_sockaddr(&addr, to) != RWLJ_SOCKET_ENDPOINT_ERROR_NONE) {
+        return RWLJ_SOCKET_ERROR_BAD_ADDRESS;
+    }
+
+    rwljSocket_Error err = 0;
+    i32 res = bind(
+        rwlj_fd_get(socket),
+        cast(struct sockaddr *) & addr,
+        cast(socklen_t) rwlj_size_of(addr)
+    );
+    bool failed = res == -1;
+    if (failed) {
+        err = errno;
+    }
+
+    return err;
+}
+
+rwljSocket_Error
+rwlj_socket_tcp_bind(rwljSocket_TCP socket, rwljSocket_Endpoint const *to)
+{
+    return __rwlj_socket_bind(socket.fd, to);
+}
+rwljSocket_Error
+rwlj_socket_udp_bind(rwljSocket_UDP socket, rwljSocket_Endpoint const *to)
+{
+    return __rwlj_socket_bind(socket.fd, to);
+}
+
+rwljSocket_Error
+rwlj_socket_tcp_listen(rwljSocket_TCP socket, isize connections)
+{
+    i32 _connections = cast(i32) connections;
+    if (connections < 0) {
+        _connections = RWLJ_I32_MAX;
+    }
+
+    rwljSocket_Error err = 0;
+    i32 res = listen(rwlj_socket_to_fd(socket), _connections);
+    bool failed = res == -1;
+    if (failed) {
+        err = errno;
+    }
+
+    return err;
+}
+
+rwljSocket_TCP
+rwlj_socket_tcp_accept_peer(
+    rwljSocket_TCP socket,
+    rwljSocket_Endpoint *peer,
+    rwljSocket_Error *error
+)
+{
+    rwljSocket_Error err = RWLJ_SOCKET_ERROR_NONE;
+    rwljSocket_TCP connection_socket = { 0 };
+    if (peer == NULL) {
+        rwlj_socket_assign_fd(
+            connection_socket, accept(rwlj_socket_to_fd(socket), NULL, NULL)
+        );
+    } else {
+        struct sockaddr_in addr = { 0 };
+        socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
+        rwlj_socket_assign_fd(
+            connection_socket,
+            accept(socket.fd.i, cast(struct sockaddr *) & addr, &addrlen)
+        );
+
+        peer->kind = RWLJ_SOCKET_FAMILY_IPV4;
+        peer->port = addr.sin_port;
+        peer->IPV4.u32 = addr.sin_addr.s_addr;
+    }
+
+    if (!rwlj_socket_is_valid(connection_socket)) {
+        err = errno;
+    }
+
+    if (error != NULL) {
+        *error = err;
+    }
+
+    return connection_socket;
+}
+
+rwljSocket_TCP
+rwlj_socket_tcp_accept(rwljSocket_TCP socket, rwljSocket_Error *error)
+{
+    return rwlj_socket_tcp_accept_peer(socket, NULL, error);
+}
+
+isize
+rwlj_socket_tcp_recv(
+    rwljSocket_TCP socket,
+    rwljSlice_U8 buf,
+    rwljSocket_Error *error
+)
+{
+    isize res =
+        recv(rwlj_socket_to_fd(socket), buf.data, cast(usize) buf.len, 0);
+    bool failed = res == -1;
+    if (failed && error != NULL) {
+        *error = errno;
+    }
+
+    return res;
+}
+
+isize
+rwlj_socket_tcp_send(
+    rwljSocket_TCP socket,
+    rwljSlice_U8 buf,
+    rwljSocket_Error *error
+)
+{
+    isize res =
+        send(rwlj_socket_to_fd(socket), buf.data, cast(usize) buf.len, 0);
+    bool failed = res == -1;
+    if (failed && error != NULL) {
+        *error = errno;
+    }
+
+    return res;
+}
+
+isize
+rwlj_socket_udp_recv(
+    rwljSocket_UDP socket,
+    rwljSlice_U8 buf,
+    rwljSocket_Endpoint *from,
+    rwljSocket_Error *error
+)
+{
+    isize res = 0;
+    if (from == NULL) {
+        res = recvfrom(
+            rwlj_socket_to_fd(socket),
+            buf.data,
+            cast(usize) buf.len,
+            0,
+            NULL,
+            NULL
+        );
+    } else {
+        struct sockaddr_storage addr = { 0 };
+        socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
+        res = recvfrom(
+            rwlj_socket_to_fd(socket),
+            buf.data,
+            cast(usize) buf.len,
+            0,
+            cast(struct sockaddr *) & addr,
+            &addrlen
+        );
+
+        if (addrlen == cast(socklen_t) rwlj_size_of(struct sockaddr_in)) {
+            struct sockaddr_in *addr_in = cast(struct sockaddr_in *) & addr;
+            from->kind = RWLJ_SOCKET_FAMILY_IPV4;
+            from->port = addr_in->sin_port;
+            from->IPV4.u32 = addr_in->sin_addr.s_addr;
+        } else if (
+            addrlen == cast(socklen_t) rwlj_size_of(struct sockaddr_in6)
+        ) {
+            struct sockaddr_in6 *addr_in6 = cast(struct sockaddr_in6 *) & addr;
+            from->kind = RWLJ_SOCKET_FAMILY_IPV6;
+            from->port = addr_in6->sin6_port;
+            rwlj_memory_copy(from->IPV6.u8, addr_in6->sin6_addr.s6_addr, 16);
+        }
+    }
+
+    bool failed = res == -1;
+    if (failed && error != NULL) {
+        *error = errno;
+    }
+
+    return res;
+}
+
+isize
+rwlj_socket_udp_send(
+    rwljSocket_UDP socket,
+    rwljSlice_U8 buf,
+    rwljSocket_Endpoint const *to,
+    rwljSocket_Error *error
+)
+{
+    isize res = 0;
+    if (to == NULL) {
+        res = sendto(
+            rwlj_socket_to_fd(socket), buf.data, cast(usize) buf.len, 0, NULL, 0
+        );
+    } else {
+        struct sockaddr_storage addr = { 0 };
+        socklen_t addrlen = cast(socklen_t) rwlj_size_of(struct sockaddr_in);
+        __rwlj_fill_sockaddr(&addr, to);
+        res = sendto(
+            rwlj_socket_to_fd(socket),
+            buf.data,
+            cast(usize) buf.len,
+            0,
+            cast(struct sockaddr *) & addr,
+            addrlen
+        );
+    }
+
+    bool failed = res == -1;
+    if (failed && error != NULL) {
+        *error = errno;
+    }
+
+    return res;
+}
+
 #ifdef RWLJ_OS_LINUX
 
 void
@@ -3088,7 +3381,7 @@ rwlj_socket_end(void)
     rwlj_no_op();
 }
 
-rwljSocket
+rwljFile_Descriptor
 __rwlj_socket_create(
     rwljSocket_Family family,
     rwljSocket_Type type,
@@ -3133,13 +3426,13 @@ __rwlj_socket_create(
     }
 
     i32 fd = socket(_family, _type, 0);
-    rwljSocket socket = { .i = fd };
-    if (socket.i == -1) {
+    rwljFile_Descriptor socket_fd = { .i = fd };
+    if (!rwlj_fd_is_valid(socket_fd)) {
         err = errno;
     }
 
     if (err == RWLJ_SOCKET_ERROR_NONE &&
-        __rwlj_socket_set_option(socket, args) == -1) {
+        __rwlj_socket_set_option(socket_fd, args) == -1) {
         err = errno;
     }
 
@@ -3147,36 +3440,14 @@ __rwlj_socket_create(
         *error = err;
     }
 
-    return socket;
-}
-
-rwljSocket_TCP
-__rwlj_socket_tcp_create(
-    rwljSocket_Family family,
-    rwljSocket_Error *error,
-    struct rwljSocket_Option_Args args
-)
-{
-    return cast(rwljSocket_TCP){
-        .fd = __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_STREAM, error, args)
-    };
-}
-
-rwljSocket_UDP
-__rwlj_socket_udp_create(
-    rwljSocket_Family family,
-    rwljSocket_Error *error,
-    struct rwljSocket_Option_Args args
-)
-{
-    return cast(rwljSocket_UDP){
-        .fd =
-            __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_DATAGRAM, error, args)
-    };
+    return socket_fd;
 }
 
 rwljSocket_Error
-__rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args args)
+__rwlj_socket_set_option(
+    rwljFile_Descriptor socket_fd,
+    struct rwljSocket_Option_Args args
+)
 {
     rwljSocket_Error err = 0;
 
@@ -3195,7 +3466,7 @@ __rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args args)
         if (err == RWLJ_SOCKET_ERROR_NONE && args.options & map.option) {
             i32 optval = 1;
             i32 res = setsockopt(
-                socket.i,
+                rwlj_fd_get(socket_fd),
                 SOL_SOCKET,
                 map.define_value,
                 &optval,
@@ -3213,7 +3484,7 @@ __rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args args)
         args.options & RWLJ_SOCKET_OPTION_LINGER) {
         struct linger optval = { 1, args.linger_seconds };
         i32 res = setsockopt(
-            socket.i,
+            rwlj_fd_get(socket_fd),
             SOL_SOCKET,
             SO_LINGER,
             &optval,
@@ -3228,284 +3499,8 @@ __rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args args)
     return err;
 }
 
-rwljSocket_Endpoint_Error
-__rwlj_fill_sockaddr(
-    struct sockaddr_storage *addr,
-    rwljSocket_Endpoint const *endpoint
-)
-{
-    switch (cast(enum rwljSocket_Family) endpoint->kind) {
-    case RWLJ_SOCKET_FAMILY_IPV4: {
-        struct sockaddr_in *addr_in = cast(struct sockaddr_in *) addr;
-        addr_in->sin_family = AF_INET;
-        addr_in->sin_port = endpoint->port;
-        addr_in->sin_addr = (struct in_addr){ .s_addr = endpoint->IPV4.u32 };
-
-        break;
-    }
-    case RWLJ_SOCKET_FAMILY_IPV6: {
-        struct sockaddr_in6 *addr_in = cast(struct sockaddr_in6 *) addr;
-        addr_in->sin6_family = AF_INET6;
-        addr_in->sin6_port = endpoint->port;
-        rwlj_memory_copy(addr_in->sin6_addr.s6_addr, endpoint->IPV6.u8, 16);
-
-        break;
-    }
-    default: {
-        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_FAMILY;
-    }
-    }
-
-    return RWLJ_SOCKET_ENDPOINT_ERROR_NONE;
-}
-
-rwljSocket_Error
-__rwlj_socket_connect(rwljSocket socket, rwljSocket_Endpoint const *to)
-{
-    if (to == NULL) {
-        return RWLJ_SOCKET_ERROR_BAD_ADDRESS;
-    }
-
-    // I wish I had good unions in this language
-    struct sockaddr_storage addr = { 0 };
-    if (__rwlj_fill_sockaddr(&addr, to) != RWLJ_SOCKET_ENDPOINT_ERROR_NONE) {
-        return RWLJ_SOCKET_ERROR_BAD_ADDRESS;
-    }
-
-    rwljSocket_Error err = 0;
-    i32 res = connect(
-        socket.i,
-        cast(struct sockaddr *) & addr,
-        cast(socklen_t) rwlj_size_of(addr)
-    );
-    bool failed = res == -1;
-    if (failed) {
-        err = errno;
-    }
-
-    return err;
-}
-
-rwljSocket_Error
-rwlj_socket_tcp_connect(rwljSocket_TCP socket, rwljSocket_Endpoint const *to)
-{
-    return __rwlj_socket_connect(socket.fd, to);
-}
-
-rwljSocket_Error
-rwlj_socket_udp_connect(rwljSocket_UDP socket, rwljSocket_Endpoint const *to)
-{
-    return __rwlj_socket_connect(socket.fd, to);
-}
-
-rwljSocket_Error
-__rwlj_socket_bind(rwljSocket socket, rwljSocket_Endpoint const *to)
-{
-    if (to == NULL) {
-        return RWLJ_SOCKET_ERROR_BAD_ADDRESS;
-    }
-
-    struct sockaddr_storage addr = { 0 };
-    if (__rwlj_fill_sockaddr(&addr, to) == -1) {
-        return RWLJ_SOCKET_ERROR_BAD_ADDRESS;
-    }
-
-    rwljSocket_Error err = 0;
-    i32 res = bind(
-        socket.i,
-        cast(struct sockaddr *) & addr,
-        cast(socklen_t) rwlj_size_of(addr)
-    );
-    bool failed = res == -1;
-    if (failed) {
-        err = errno;
-    }
-
-    return err;
-}
-
-rwljSocket_Error
-rwlj_socket_tcp_bind(rwljSocket_TCP socket, rwljSocket_Endpoint const *to)
-{
-    return __rwlj_socket_bind(socket.fd, to);
-}
-rwljSocket_Error
-rwlj_socket_udp_bind(rwljSocket_UDP socket, rwljSocket_Endpoint const *to)
-{
-    return __rwlj_socket_bind(socket.fd, to);
-}
-
-rwljSocket_Error
-rwlj_socket_tcp_listen(rwljSocket_TCP socket, isize connections)
-{
-    i32 _connections = cast(i32) connections;
-    if (connections < 0) {
-        _connections = RWLJ_I32_MAX;
-    }
-
-    rwljSocket_Error err = 0;
-    i32 res = listen(socket.fd.i, _connections);
-    bool failed = res == -1;
-    if (failed) {
-        err = errno;
-    }
-
-    return err;
-}
-
-rwljSocket_TCP
-rwlj_socket_tcp_accept_peer(
-    rwljSocket_TCP socket,
-    rwljSocket_Endpoint *peer,
-    rwljSocket_Error *error
-)
-{
-    rwljSocket_Error err = RWLJ_SOCKET_ERROR_NONE;
-    rwljSocket_TCP connection_socket = { 0 };
-    if (peer == NULL) {
-        connection_socket.fd.i = accept(socket.fd.i, NULL, NULL);
-    } else {
-        struct sockaddr_in addr = { 0 };
-        socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
-        connection_socket.fd.i =
-            accept(socket.fd.i, cast(struct sockaddr *) & addr, &addrlen);
-
-        peer->kind = RWLJ_SOCKET_FAMILY_IPV4;
-        peer->port = addr.sin_port;
-        peer->IPV4.u32 = addr.sin_addr.s_addr;
-    }
-
-    if (connection_socket.fd.i == -1) {
-        err = errno;
-    }
-
-    if (error != NULL) {
-        *error = err;
-    }
-
-    return connection_socket;
-}
-
-rwljSocket_TCP
-rwlj_socket_tcp_accept(rwljSocket_TCP socket, rwljSocket_Error *error)
-{
-    return rwlj_socket_tcp_accept_peer(socket, NULL, error);
-}
-
 isize
-rwlj_socket_tcp_recv(
-    rwljSocket_TCP socket,
-    rwljSlice_U8 buf,
-    rwljSocket_Error *error
-)
-{
-    isize res = recv(socket.fd.i, buf.data, cast(usize) buf.len, 0);
-    bool failed = res == -1;
-    if (failed && error != NULL) {
-        *error = errno;
-    }
-
-    return res;
-}
-
-isize
-rwlj_socket_tcp_send(
-    rwljSocket_TCP socket,
-    rwljSlice_U8 buf,
-    rwljSocket_Error *error
-)
-{
-    isize res = send(socket.fd.i, buf.data, cast(usize) buf.len, 0);
-    bool failed = res == -1;
-    if (failed && error != NULL) {
-        *error = errno;
-    }
-
-    return res;
-}
-
-isize
-rwlj_socket_udp_recv(
-    rwljSocket_UDP socket,
-    rwljSlice_U8 buf,
-    rwljSocket_Endpoint *from,
-    rwljSocket_Error *error
-)
-{
-    isize res = 0;
-    if (from == NULL) {
-        res =
-            recvfrom(socket.fd.i, buf.data, cast(usize) buf.len, 0, NULL, NULL);
-    } else {
-        struct sockaddr_storage addr = { 0 };
-        socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
-        res = recvfrom(
-            socket.fd.i,
-            buf.data,
-            cast(usize) buf.len,
-            0,
-            cast(struct sockaddr *) & addr,
-            &addrlen
-        );
-
-        if (addrlen == cast(socklen_t) rwlj_size_of(struct sockaddr_in)) {
-            struct sockaddr_in *addr_in = cast(struct sockaddr_in *) & addr;
-            from->kind = RWLJ_SOCKET_FAMILY_IPV4;
-            from->port = addr_in->sin_port;
-            from->IPV4.u32 = addr_in->sin_addr.s_addr;
-        } else if (
-            addrlen == cast(socklen_t) rwlj_size_of(struct sockaddr_in6)
-        ) {
-            struct sockaddr_in6 *addr_in6 = cast(struct sockaddr_in6 *) & addr;
-            from->kind = RWLJ_SOCKET_FAMILY_IPV6;
-            from->port = addr_in6->sin6_port;
-            rwlj_memory_copy(from->IPV6.u8, addr_in6->sin6_addr.s6_addr, 16);
-        }
-    }
-
-    bool failed = res == -1;
-    if (failed && error != NULL) {
-        *error = errno;
-    }
-
-    return res;
-}
-
-isize
-rwlj_socket_udp_send(
-    rwljSocket_UDP socket,
-    rwljSlice_U8 buf,
-    rwljSocket_Endpoint const *to,
-    rwljSocket_Error *error
-)
-{
-    isize res = 0;
-    if (to == NULL) {
-        res = sendto(socket.fd.i, buf.data, cast(usize) buf.len, 0, NULL, 0);
-    } else {
-        struct sockaddr_storage addr = { 0 };
-        socklen_t addrlen = cast(socklen_t) rwlj_size_of(struct sockaddr_in);
-        __rwlj_fill_sockaddr(&addr, to);
-        res = sendto(
-            socket.fd.i,
-            buf.data,
-            cast(usize) buf.len,
-            0,
-            cast(struct sockaddr *) & addr,
-            addrlen
-        );
-    }
-
-    bool failed = res == -1;
-    if (failed && error != NULL) {
-        *error = errno;
-    }
-
-    return res;
-}
-
-isize
-rwlj_socket_transmit(rwljSocket dst, rwljFile src)
+rwlj_socket_transmit(rwljFile_Descriptor dst, rwljFile src)
 {
     rwlj_unused(dst);
     rwlj_unused(src);
@@ -3515,7 +3510,7 @@ rwlj_socket_transmit(rwljSocket dst, rwljFile src)
 }
 
 rwljSocket_Error
-__rwlj_socket_shutdown(rwljSocket socket, rwljSocket_Shutdown manner)
+__rwlj_socket_shutdown(rwljFile_Descriptor socket, rwljSocket_Shutdown manner)
 {
     i32 how = 0;
 
@@ -3532,50 +3527,13 @@ __rwlj_socket_shutdown(rwljSocket socket, rwljSocket_Shutdown manner)
     }
 
     rwljSocket_Error err = 0;
-    i32 res = shutdown(socket.i, how);
+    i32 res = shutdown(rwlj_fd_get(socket), how);
     bool failed = res == -1;
     if (failed) {
         err = errno;
     }
 
     return err;
-}
-
-rwljSocket_Error
-rwlj_socket_tcp_shutdown(rwljSocket_TCP socket, rwljSocket_Shutdown end)
-{
-    return __rwlj_socket_shutdown(socket.fd, end);
-}
-
-rwljSocket_Error
-rwlj_socket_udp_shutdown(rwljSocket_UDP socket, rwljSocket_Shutdown end)
-{
-    return __rwlj_socket_shutdown(socket.fd, end);
-}
-
-rwljSocket_Error
-__rwlj_socket_close(rwljSocket socket)
-{
-    rwljSocket_Error err = 0;
-    i32 res = close(socket.i);
-    bool failed = res == -1;
-    if (failed) {
-        err = errno;
-    }
-
-    return err;
-}
-
-rwljSocket_Error
-rwlj_socket_tcp_close(rwljSocket_TCP socket)
-{
-    return __rwlj_socket_close(socket.fd);
-}
-
-rwljSocket_Error
-rwlj_socket_udp_close(rwljSocket_UDP socket)
-{
-    return __rwlj_socket_close(socket.fd);
 }
 
 #else // RWLJ_OS_WINDOWS
@@ -3661,31 +3619,6 @@ __rwlj_socket_create(
     return socket;
 }
 
-rwljSocket_TCP
-__rwlj_socket_tcp_create(
-    rwljSocket_Family family,
-    rwljSocket_Error *error,
-    struct rwljSocket_Option_Args args
-)
-{
-    return cast(rwljSocket_TCP){
-        .fd = __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_STREAM, error, args)
-    };
-}
-
-rwljSocket_UDP
-__rwlj_socket_udp_create(
-    rwljSocket_Family family,
-    rwljSocket_Error *error,
-    struct rwljSocket_Option_Args args
-)
-{
-    return cast(rwljSocket_UDP){
-        .fd =
-            __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_DATAGRAM, error, args)
-    };
-}
-
 isize
 __rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args args)
 {
@@ -3737,227 +3670,6 @@ __rwlj_socket_set_option(rwljSocket socket, struct rwljSocket_Option_Args args)
 }
 
 isize
-__rwlj_fill_sockaddr(
-    struct sockaddr_storage *addr,
-    rwljSocket_Endpoint const *endpoint
-)
-{
-    switch (cast(enum rwljSocket_Family) endpoint->kind) {
-    case RWLJ_SOCKET_FAMILY_IPV4: {
-        struct sockaddr_in *addr_in = cast(struct sockaddr_in *) addr;
-        addr_in->sin_family = AF_INET;
-        addr_in->sin_port = endpoint->port;
-        addr_in->sin_addr = (struct in_addr){ .s_addr = endpoint->IPV4.u32 };
-
-        break;
-    }
-    case RWLJ_SOCKET_FAMILY_IPV6: {
-        struct sockaddr_in6 *addr_in = cast(struct sockaddr_in6 *) addr;
-        addr_in->sin6_family = AF_INET6;
-        addr_in->sin6_port = endpoint->port;
-        rwlj_memory_copy(addr_in->sin6_addr.s6_addr, endpoint->IPV6.u8, 16);
-
-        break;
-    }
-    default: {
-        return -1;
-    }
-    }
-
-    return 0;
-}
-
-isize
-__rwlj_socket_connect(rwljSocket socket, rwljSocket_Endpoint const *to)
-{
-    if (to == NULL) {
-        return -1;
-    }
-
-    struct sockaddr_storage addr = { 0 };
-    if (__rwlj_fill_sockaddr(&addr, to) == -1) {
-        return -1;
-    }
-
-    return connect(
-        socket.u,
-        cast(struct sockaddr *) & addr,
-        cast(socklen_t) rwlj_size_of(addr)
-    );
-}
-
-isize
-rwlj_socket_tcp_connect(rwljSocket_TCP socket, rwljSocket_Endpoint const *to)
-{
-    return __rwlj_socket_connect(socket.fd, to);
-}
-
-isize
-rwlj_socket_udp_connect(rwljSocket_UDP socket, rwljSocket_Endpoint const *to)
-{
-    return __rwlj_socket_connect(socket.fd, to);
-}
-
-isize
-__rwlj_socket_bind(rwljSocket socket, rwljSocket_Endpoint const *to)
-{
-    if (to == NULL) {
-        return -1;
-    }
-
-    struct sockaddr_storage addr = { 0 };
-    if (__rwlj_fill_sockaddr(&addr, to) == -1) {
-        return -1;
-    }
-
-    return bind(
-        socket.u,
-        cast(struct sockaddr *) & addr,
-        cast(socklen_t) rwlj_size_of(addr)
-    );
-}
-
-isize
-rwlj_socket_tcp_bind(rwljSocket_TCP socket, rwljSocket_Endpoint const *to)
-{
-    return __rwlj_socket_bind(socket.fd, to);
-}
-isize
-rwlj_socket_udp_bind(rwljSocket_UDP socket, rwljSocket_Endpoint const *to)
-{
-    return __rwlj_socket_bind(socket.fd, to);
-}
-
-isize
-rwlj_socket_tcp_listen(rwljSocket_TCP socket, isize connections)
-{
-    i32 _connections = cast(i32) connections;
-    if (connections < 0) {
-        _connections = RWLJ_I32_MAX;
-    }
-
-    return listen(socket.fd.u, _connections);
-}
-
-rwljSocket_TCP
-rwlj_socket_tcp_accept_peer(
-    rwljSocket_TCP socket,
-    rwljSocket_Endpoint *peer,
-    rwljSocket_Error *error
-)
-{
-    rwljSocket_Error err = RWLJ_SOCKET_ERROR_NONE;
-    rwljSocket_TCP connection_socket = { 0 };
-    if (peer == NULL) {
-        connection_socket.fd.u = accept(socket.fd.u, NULL, NULL);
-    } else {
-        struct sockaddr_in addr = { 0 };
-        socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
-        connection_socket.fd.u =
-            accept(socket.fd.u, cast(struct sockaddr *) & addr, &addrlen);
-
-        peer->kind = RWLJ_SOCKET_FAMILY_IPV4;
-        peer->port = addr.sin_port;
-        peer->IPV4.u32 = addr.sin_addr.s_addr;
-    }
-
-    if (connection_socket.fd.i == -1) {
-        err = errno;
-    }
-
-    if (error != NULL) {
-        *error = err;
-    }
-
-    return connection_socket;
-}
-
-rwljSocket_TCP
-rwlj_socket_accept_tcp(rwljSocket_TCP socket, rwljSocket_Error *error)
-{
-    return rwlj_socket_tcp_accept_peer(socket, NULL, error);
-}
-
-isize
-rwlj_socket_tcp_recv(rwljSocket_TCP socket, rwljSlice_U8 buf)
-{
-    return recv(socket.fd.u, cast(char *) buf.data, cast(int) buf.len, 0);
-}
-
-isize
-rwlj_socket_tcp_send(rwljSocket_TCP socket, rwljSlice_U8 buf)
-{
-    return send(socket.fd.u, cast(char *) buf.data, cast(int) buf.len, 0);
-}
-
-isize
-rwlj_socket_udp_recv(
-    rwljSocket_UDP socket,
-    rwljSlice_U8 buf,
-    rwljSocket_Endpoint *from
-)
-{
-    if (from == NULL) {
-        return cast(isize) recvfrom(
-            socket.fd.u, cast(char *) buf.data, cast(int) buf.len, 0, NULL, NULL
-        );
-    }
-
-    struct sockaddr_storage addr = { 0 };
-    socklen_t addrlen = cast(socklen_t) rwlj_size_of(addr);
-    isize res = cast(isize) recvfrom(
-        socket.fd.u,
-        cast(char *) buf.data,
-        cast(int) buf.len,
-        0,
-        cast(struct sockaddr *) & addr,
-        &addrlen
-    );
-
-    if (addrlen == cast(socklen_t) rwlj_size_of(struct sockaddr_in)) {
-        struct sockaddr_in *addr_in = cast(struct sockaddr_in *) & addr;
-        from->kind = RWLJ_SOCKET_FAMILY_IPV4;
-        from->port = addr_in->sin_port;
-        from->IPV4.u32 = addr_in->sin_addr.s_addr;
-    } else if (addrlen == cast(socklen_t) rwlj_size_of(struct sockaddr_in6)) {
-        struct sockaddr_in6 *addr_in = cast(struct sockaddr_in6 *) & addr;
-        from->kind = RWLJ_SOCKET_FAMILY_IPV6;
-        from->port = addr_in->sin6_port;
-        rwlj_memory_copy(from->IPV6.u8, addr_in->sin6_addr.s6_addr, 16);
-    }
-
-    return res;
-}
-
-isize
-rwlj_socket_udp_send(
-    rwljSocket_UDP socket,
-    rwljSlice_U8 buf,
-    rwljSocket_Endpoint *to
-)
-{
-    if (to == NULL) {
-        return cast(isize) sendto(
-            socket.fd.u, cast(char *) buf.data, cast(int) buf.len, 0, NULL, 0
-        );
-    }
-
-    struct sockaddr_storage addr = { 0 };
-    socklen_t addrlen = cast(socklen_t) rwlj_size_of(struct sockaddr_in);
-    if (to->kind == RWLJ_SOCKET_FAMILY_IPV6) {
-        addrlen = cast(socklen_t) rwlj_size_of(struct sockaddr_in6);
-    }
-    return cast(isize) sendto(
-        socket.fd.u,
-        cast(char *) buf.data,
-        cast(int) buf.len,
-        0,
-        cast(struct sockaddr *) & addr,
-        addrlen
-    );
-}
-
-isize
 rwlj_socket_transmit(rwljSocket dst, rwljFile src)
 {
     rwlj_unused(dst);
@@ -3986,36 +3698,69 @@ __rwlj_socket_shutdown(rwljSocket socket, rwljSocket_Shutdown manner)
     shutdown(socket.u, how);
 }
 
-void
+#endif
+
+rwljSocket_TCP
+__rwlj_socket_tcp_create(
+    rwljSocket_Family family,
+    rwljSocket_Error *error,
+    struct rwljSocket_Option_Args args
+)
+{
+    return cast(rwljSocket_TCP){
+        .fd = __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_STREAM, error, args)
+    };
+}
+
+rwljSocket_UDP
+__rwlj_socket_udp_create(
+    rwljSocket_Family family,
+    rwljSocket_Error *error,
+    struct rwljSocket_Option_Args args
+)
+{
+    return cast(rwljSocket_UDP){
+        .fd =
+            __rwlj_socket_create(family, RWLJ_SOCKET_TYPE_DATAGRAM, error, args)
+    };
+}
+
+rwljSocket_Error
 rwlj_socket_tcp_shutdown(rwljSocket_TCP socket, rwljSocket_Shutdown end)
 {
-    __rwlj_socket_shutdown(socket.fd, end);
+    return __rwlj_socket_shutdown(socket.fd, end);
 }
-void
+
+rwljSocket_Error
 rwlj_socket_udp_shutdown(rwljSocket_UDP socket, rwljSocket_Shutdown end)
 {
-    __rwlj_socket_shutdown(socket.fd, end);
+    return __rwlj_socket_shutdown(socket.fd, end);
 }
 
-void
-__rwlj_socket_close(rwljSocket socket)
+rwljSocket_Error
+__rwlj_socket_close(rwljFile_Descriptor socket)
 {
-    closesocket(socket.u);
+    rwljSocket_Error err = 0;
+    i32 res = close(rwlj_fd_get(socket));
+    bool failed = res == -1;
+    if (failed) {
+        err = errno;
+    }
+
+    return err;
 }
 
-void
+rwljSocket_Error
 rwlj_socket_tcp_close(rwljSocket_TCP socket)
 {
-    __rwlj_socket_close(socket.fd);
+    return __rwlj_socket_close(socket.fd);
 }
 
-void
+rwljSocket_Error
 rwlj_socket_udp_close(rwljSocket_UDP socket)
 {
-    __rwlj_socket_close(socket.fd);
+    return __rwlj_socket_close(socket.fd);
 }
-
-#endif
 
 /*
  *  rwljString procedures
