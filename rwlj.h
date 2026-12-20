@@ -3001,7 +3001,6 @@ rwlj_socket_endpoint_from_string(rwljString s, rwljSocket_Endpoint *endpoint)
     if (rwlj_string_count(s, STRING(":")) >= 2) {
         endpoint->kind = RWLJ_SOCKET_FAMILY_IPV6;
     }
-
     if (endpoint->kind == RWLJ_SOCKET_FAMILY_IPV4 &&
         s.len > RWLJ_IPV4_MAX_ADDRESS_PORT_LEN) {
         return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
@@ -3012,7 +3011,7 @@ rwlj_socket_endpoint_from_string(rwljString s, rwljSocket_Endpoint *endpoint)
     usize port = rwlj_conv_u64_from_string(
         rwlj_string(&s, port_start + 1, s.len), 'u', &ok
     );
-    if (port > RWLJ_U16_MAX || !ok) {
+    if (port > RWLJ_U16_MAX || port == 0 || !ok) {
         return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_PORT;
     }
     endpoint->port = rwlj_socket_network_byte_order_u16(cast(u16) port);
@@ -3033,16 +3032,19 @@ rwlj_socket_endpoint_from_string_port(
         return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
     }
 
-    endpoint->port = rwlj_socket_network_byte_order_u16(cast(u16) port);
     endpoint->kind = RWLJ_SOCKET_FAMILY_IPV4;
     if (rwlj_string_count(s, STRING(":")) >= 2) {
         endpoint->kind = RWLJ_SOCKET_FAMILY_IPV6;
     }
-
     if (endpoint->kind == RWLJ_SOCKET_FAMILY_IPV4 &&
         s.len > RWLJ_IPV4_MAX_ADDRESS_LEN) {
         return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
     }
+
+    if (port == 0) {
+        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_PORT;
+    }
+    endpoint->port = rwlj_socket_network_byte_order_u16(port);
 
     return __rwlj_socket_extract_address(s, endpoint);
 }
