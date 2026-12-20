@@ -678,6 +678,16 @@ GENERIC_ARRAY(void, Void);
         (array)->data = (fixed_array);                                         \
     } while (false)
 
+#define rwlj_array_init_fixed_from_slice(array, slice)                         \
+    do {                                                                       \
+        (array)->arena = NULL;                                                 \
+        (array)->len = 0;                                                      \
+        (array)->capacity = (slice)->len;                                      \
+        (array)->kind = RWLJ_ARRAY_FIXED;                                      \
+        (array)->item_size = rwlj_size_of((array)->data[0]);                   \
+        (array)->data = (slice)->data;                                         \
+    } while (false)
+
 #define rwlj_array_get(array, index) rwlj_slice_get(array, index)
 #define rwlj_array_get_struct(item_T, array, index)                            \
     rwlj_slice_get_struct(item_T, array, index)
@@ -808,9 +818,10 @@ GENERIC_ARRAY(rwljString16, String16);
     {                                                                          \
         cast(char *) & (ptr)[start], rwlj_max((end) - (start), 0)              \
     }
-#define rwlj_string(str, start, end)                                           \
-    rwlj_string_from_ptr((str)->data, start, end)
+#define rwlj_string(string, start, end)                                        \
+    rwlj_string_from_ptr((string)->data, start, end)
 #define rwlj_string_from_slice(slice) rwlj_string(slice, 0, (slice)->len)
+#define rwlj_string_is_empty(string)  ((string)->len == 0)
 
 /*
  *  UTF-8
@@ -2896,11 +2907,15 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
         for (isize i = 0; i < parts_num; i += 1) {
             isize end =
                 rwlj_string_index(rwlj_string(&s, start, s.len), STRING("."));
-            rwljString part = rwlj_string(&s, start, start + end);
 
-            // Last part that doesn't end with a '.' separator
             if (end == -1) {
-                part = rwlj_string(&s, start, s.len);
+                // Last part that doesn't end with a '.' separator
+                end = s.len - start;
+            }
+
+            rwljString part = rwlj_string(&s, start, start + end);
+            if (part.len > 3) {
+                return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
             }
 
             bool ok = false;
@@ -2915,7 +2930,9 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
         break;
     }
     case RWLJ_SOCKET_FAMILY_IPV6: {
-        rwljString parts[8] = { 0 };
+        rwljString backing_parts[9] = { 0 };
+        rwljArray_String parts_arr = { 0 };
+        rwlj_array_init_fixed(&parts_arr, backing_parts);
 
         // Unspecified address
         if (rwlj_string_are_equal(s, STRING("::"))) {
@@ -2932,52 +2949,73 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
         }
 
         // Split address
-        isize parts_len = 0;
         isize start = 0;
-        while (parts_len < rwlj_count_of(parts)) {
+        bool has_finished = false;
+        while (!has_finished) {
             isize end =
                 rwlj_string_index(rwlj_string(&s, start, s.len), STRING(":"));
-
             // Last part that doesn't end with a ':' separator
             if (end == -1) {
-                parts[parts_len] = rwlj_string(&s, start, s.len);
-                parts_len += 1;
-
-                break;
+                has_finished = true;
+                end = s.len - start;
             }
 
-            parts[parts_len] = rwlj_string(&s, start, start + end);
+            rwljString part = rwlj_string(&s, start, start + end);
+            if (part.len > 4 || !rwlj_array_append(&parts_arr, part)) {
+                return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
+            }
+
             start += end + 1;
-            parts_len += 1;
+        }
+
+        // Skip parts zero compressed at boundaries
+        rwljSlice_String parts = rwlj_slice(&parts_arr, 0, parts_arr.len);
+        if (parts.len < 3) {
+            return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
+        }
+        if (rwlj_string_is_empty(&parts.data[0]) &&
+            rwlj_string_is_empty(&parts.data[1])) {
+            parts = cast(rwljSlice_String) rwlj_slice(&parts, 1, parts.len);
+        }
+        if (rwlj_string_is_empty(&parts.data[parts.len - 2]) &&
+            rwlj_string_is_empty(&parts.data[parts.len - 1])) {
+            parts = cast(rwljSlice_String) rwlj_slice(&parts, 0, parts.len - 1);
+        }
+        if (parts.len > 8) {
+            return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
         }
 
         // Sum parts
-        bool zero_compressed = false;
-        for (isize i = 0, j = 0, n = parts_len; i < n; i += 1) {
+        isize zero_compressed = 0;
+        for (isize i = 0, j = 0; i < parts.len && j < 8;) {
             // Zero compression (i.e. xx::xx...)
-            //                       ^
-            if (parts[i].len == 0) {
+            //                          ^
+            if (rwlj_string_is_empty(&parts.data[i])) {
+                zero_compressed += 1;
+
                 // Double zero compression, invalid address
-                if (zero_compressed) {
+                if (zero_compressed >= 2) {
                     return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
                 }
-                zero_compressed = true;
 
-                isize parts_non_zeroed = parts_len - 1;
-                isize parts_zeroed = rwlj_count_of(parts) - parts_non_zeroed;
+                isize parts_non_zeroed = parts.len - 1;
+                isize parts_zeroed = 8 - parts_non_zeroed;
                 j += parts_zeroed;
+                i += 1;
 
                 continue;
             }
 
             bool ok = false;
-            u64 x = rwlj_conv_u64_from_string(parts[i], 'x', &ok);
+            u64 x = rwlj_conv_u64_from_string(parts.data[i], 'x', &ok);
             // Is this even possible?
             if (x > RWLJ_U16_MAX || !ok) {
                 return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
             }
+
             address->IPV6.u8[(j * 2)] = cast(u8)(x >> 8);
             address->IPV6.u8[(j * 2) + 1] = cast(u8)(x & 0xFF);
+            i += 1;
             j += 1;
         }
 
@@ -2997,13 +3035,13 @@ rwlj_socket_endpoint_from_string(rwljString s, rwljSocket_Endpoint *endpoint)
         return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
     }
 
-    endpoint->kind = RWLJ_SOCKET_FAMILY_IPV4;
     if (rwlj_string_count(s, STRING(":")) >= 2) {
         endpoint->kind = RWLJ_SOCKET_FAMILY_IPV6;
-    }
-    if (endpoint->kind == RWLJ_SOCKET_FAMILY_IPV4 &&
-        s.len > RWLJ_IPV4_MAX_ADDRESS_PORT_LEN) {
-        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
+    } else {
+        endpoint->kind = RWLJ_SOCKET_FAMILY_IPV4;
+        if (s.len > RWLJ_IPV4_MAX_ADDRESS_PORT_LEN) {
+            return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
+        }
     }
 
     isize port_start = rwlj_string_index_reverse(s, STRING(":"));
@@ -3032,13 +3070,13 @@ rwlj_socket_endpoint_from_string_port(
         return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
     }
 
-    endpoint->kind = RWLJ_SOCKET_FAMILY_IPV4;
     if (rwlj_string_count(s, STRING(":")) >= 2) {
         endpoint->kind = RWLJ_SOCKET_FAMILY_IPV6;
-    }
-    if (endpoint->kind == RWLJ_SOCKET_FAMILY_IPV4 &&
-        s.len > RWLJ_IPV4_MAX_ADDRESS_LEN) {
-        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
+    } else {
+        endpoint->kind = RWLJ_SOCKET_FAMILY_IPV4;
+        if (s.len > RWLJ_IPV4_MAX_ADDRESS_LEN) {
+            return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
+        }
     }
 
     if (port == 0) {

@@ -2898,6 +2898,8 @@ test_socket(void)
 {
     DESCRIBE("rwljSocket endpoint tests");
 
+    // TODO: Write tests for zero compression at boundaries (they give 9 parts)
+
     TEST("Parses IPv4 addresses in network byte order")
     {
         struct rwljTest_IPV4 {
@@ -3115,12 +3117,48 @@ test_socket(void)
                     0x070a,
                 },
             },
+            {
+                STRING("::0db8:6ffa:8939:163b:4cab:98bf:070a"),
+                {
+                    [1] = 0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    0x163b,
+                    0x4cab,
+                    0x98bf,
+                    0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa:8939:163b:4cab:98bf::"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    0x163b,
+                    0x4cab,
+                    0x98bf,
+                },
+            },
         };
+
+        // Convert address bytes to network byte order
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_valid); i < n; i += 1) {
+            for (isize j = 0; j < 8; j += 1) {
+                u16 x = test_ipv6_valid[i].expected_bytes[j];
+                test_ipv6_valid[i].expected_bytes[j] =
+                    rwlj_socket_network_byte_order_u16(x);
+            }
+        }
 
         struct rwljTest_IPV6 test_ipv6_invalid[] = {
             { STRING(":1:"), { 0 } },
             { STRING("2001::6ffa:8939:163b::98bf:070a"), { 0 } },
             { STRING("::0db8:6ffa:8939:163b:4cab:98bf::"), { 0 } },
+            { STRING("2001:0db8:6ffa:8939:163b:4cab:98bf:070a::"), { 0 } },
+            { STRING("::2001:0db8:6ffa:8939:163b:4cab:98bf:070a"), { 0 } },
+            { STRING("2001:0db8:6ffa:8939::163b:4cab:98bf:070a:"), { 0 } },
         };
 
         u16 port = 8080;
@@ -3217,7 +3255,24 @@ test_socket(void)
                 STRING("[2001:0db8:6ffa:8939:163b:4cab:98bf:070a]:8080"),
                 .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, 0x98bf, 0x070a }, 8080, }
             },
+            {
+                STRING("[::0db8:6ffa:8939:163b:4cab:98bf:070a]:8080"),
+                .expected = { { [1] = 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, 0x98bf, 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8:6ffa:8939:163b:4cab:98bf::]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, 0x98bf }, 8080, }
+            },
         };
+
+        // Convert address bytes to network byte order
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_valid); i < n; i += 1) {
+            for (isize j = 0; j < 8; j += 1) {
+                u16 x = test_ipv6_valid[i].expected.bytes[j];
+                test_ipv6_valid[i].expected.bytes[j] =
+                    rwlj_socket_network_byte_order_u16(x);
+            }
+        }
 
         struct rwljTest_IPV6 test_ipv6_invalid[] = {
             { STRING("[::1]:0"), { { 0 }, 0 } },
@@ -3225,6 +3280,12 @@ test_socket(void)
             { STRING("[:1:]:8080"), { { 0 }, 0 } },
             { STRING("[2001::6ffa:8939:163b::98bf:070a]:8000"), { { 0 }, 0 } },
             { STRING("[::0db8:6ffa:8939:163b:4cab:98bf::]:80"), { { 0 }, 0 } },
+            { STRING("[2001:0db8:6ffa:8939:163b:4cab:98bf:070a::]:8080"),
+              { { 0 }, 0 } },
+            { STRING("[::2001:0db8:6ffa:8939:163b:4cab:98bf:070a]:8080"),
+              { { 0 }, 0 } },
+            { STRING("[2001:0db8:6ffa:8939::163b:4cab:98bf:070a:]:8080"),
+              { { 0 }, 0 } },
         };
 
         for (isize i = 0, n = rwlj_count_of(test_ipv6_valid); i < n; i += 1) {
