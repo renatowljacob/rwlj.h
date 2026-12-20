@@ -3007,14 +3007,15 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
             }
 
             bool ok = false;
-            u64 x = rwlj_conv_u64_from_string(parts.data[i], 'x', &ok);
+            u64 doublet = rwlj_conv_u64_from_string(parts.data[i], 'x', &ok);
             // Is this even possible?
-            if (x > RWLJ_U16_MAX || !ok) {
+            if (doublet > RWLJ_U16_MAX || !ok) {
                 return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
             }
 
-            address->IPV6.u8[(j * 2)] = cast(u8)(x >> 8);
-            address->IPV6.u8[(j * 2) + 1] = cast(u8)(x & 0xFF);
+            // Network byte order
+            u16 x = cast(u16)(doublet >> 8 | doublet << 8);
+            address->IPV6.u16[j] = x;
             i += 1;
             j += 1;
         }
