@@ -3002,6 +3002,11 @@ rwlj_socket_endpoint_from_string(rwljString s, rwljSocket_Endpoint *endpoint)
         endpoint->kind = RWLJ_SOCKET_FAMILY_IPV6;
     }
 
+    if (endpoint->kind == RWLJ_SOCKET_FAMILY_IPV4 &&
+        s.len > RWLJ_IPV4_MAX_ADDRESS_PORT_LEN) {
+        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
+    }
+
     isize port_start = rwlj_string_index_reverse(s, STRING(":"));
     bool ok = false;
     usize port = rwlj_conv_u64_from_string(
@@ -3032,6 +3037,11 @@ rwlj_socket_endpoint_from_string_port(
     endpoint->kind = RWLJ_SOCKET_FAMILY_IPV4;
     if (rwlj_string_count(s, STRING(":")) >= 2) {
         endpoint->kind = RWLJ_SOCKET_FAMILY_IPV6;
+    }
+
+    if (endpoint->kind == RWLJ_SOCKET_FAMILY_IPV4 &&
+        s.len > RWLJ_IPV4_MAX_ADDRESS_LEN) {
+        return RWLJ_SOCKET_ENDPOINT_ERROR_INVALID_ADDRESS;
     }
 
     return __rwlj_socket_extract_address(s, endpoint);
@@ -6266,8 +6276,11 @@ rwlj_time_unix_since(i64 t)
          loop = false,                                                         \
               success ? rwlj_no_op() : rwlj_println(STRING("FAILED")))
 
+#define rwlj_testing_printf_info_args(file, line, function)                    \
+    rwlj_printf("\t[%s:%d:%s()]: ", file, line, function)
+
 #define rwlj_testing_printf_info()                                             \
-    rwlj_printf("\t[%s:%d:%s()]: ", RWLJ_FILE, RWLJ_LINE, RWLJ_FUNCTION)
+    rwlj_testing_printf_info_args(RWLJ_FILE, RWLJ_LINE, RWLJ_FUNCTION)
 
 #define rwlj_testing_printf(...)                                               \
     do {                                                                       \
@@ -6298,9 +6311,9 @@ rwlj_time_unix_since(i64 t)
         }                                                                      \
     } while (false)
 
-// A lot of this mess is due to the fact that _Generic only accepts functions
-// and not macros (rightfully so, although it doesn't expand those that are
-// aliases)
+// NOTE: Wrapping these procedures in macros is needed so that the __FILE__,
+// __LINE__ and __func__ macros resolve to their site of usage rather than to
+// the expect procedures
 bool
 __rwlj_testing_expect_value_i64(
     i64 value,
@@ -6311,7 +6324,7 @@ __rwlj_testing_expect_value_i64(
 )
 {
     if (value != expected) {
-        rwlj_printf("\t[%s:%d:%s()]: ", file, line, proc);
+        rwlj_testing_printf_info_args(file, line, proc);
         rwlj_printf("Expected %ld, got %ld", expected, value);
         return false;
     }
@@ -6334,7 +6347,7 @@ __rwlj_testing_expect_value_u64(
 )
 {
     if (value != expected) {
-        rwlj_printf("\t[%s:%d:%s()]: ", file, line, proc);
+        rwlj_testing_printf_info_args(file, line, proc);
         rwlj_printf("Expected %lu, got %lu", expected, value);
         return false;
     }
@@ -6357,7 +6370,7 @@ __rwlj_testing_expect_value_f64(
 )
 {
     if (value != expected) {
-        rwlj_printf("\t[%s:%d:%s()]: ", file, line, proc);
+        rwlj_testing_printf_info_args(file, line, proc);
         rwlj_printf("Expected %f, got %f", expected, value);
         return false;
     }
@@ -6380,7 +6393,7 @@ __rwlj_testing_expect_value_string(
 )
 {
     if (!rwlj_string_are_equal(value, expected)) {
-        rwlj_printf("\t[%s:%d:%s()]: ", file, line, proc);
+        rwlj_testing_printf_info_args(file, line, proc);
         rwlj_printf("Expected %S, got %S", expected, value);
         return false;
     }
@@ -6437,6 +6450,11 @@ __rwlj_testing_expect_value_string(
             rwlj_printfln(__VA_ARGS__);                                        \
             success = false;                                                   \
         }                                                                      \
+    } while (false)
+
+#define rwlj_testing_fail()                                                    \
+    do {                                                                       \
+        success = false;                                                       \
     } while (false)
 
 #endif // RWLJ_IMPLEMENTATION
