@@ -70,8 +70,8 @@
 #undef WIN32_MEAN_AND_LEAN
 #undef VC_EXTRALEAN
 
-#include <Ws2tcpip.h>
 #include <winsock2.h>
+#include <Ws2tcpip.h>
 #endif
 
 // TODO: pthreads / windows.h (?)

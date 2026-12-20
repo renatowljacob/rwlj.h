@@ -2888,7 +2888,7 @@ rwlj_test_file_is_closed(rwljFile file)
     return fcntl(cast(i32) file.fd.i, F_GETFD) == -1 && errno == EBADF;
 #else
     SetLastError(ERROR_SUCCESS);
-    return GetFileType(file.handle.p) == FILE_TYPE_UNKNOWN &&
+    return GetFileType(rwlj_file_to_fd(file)) == FILE_TYPE_UNKNOWN &&
            GetLastError() == ERROR_INVALID_HANDLE;
 #endif
 }

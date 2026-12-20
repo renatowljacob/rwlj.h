@@ -23,13 +23,13 @@ if "%~1"=="analyzer" (
     call :cleanup
     exit /B 0
 ) else if "%~1"=="sanitizer" (
-    cl %sanitizer_flags% /Fe:%output_file% %files% || exit /b 1
+    cl %sanitizer_flags% /Fe:%output_file% %files% Ws2_32.lib || exit /b 1
     .\%output_file%
     set test_result=%ERRORLEVEL%
     call :cleanup
     exit /B !test_result!
 ) else (
-    cl %default_flags% /Fe:%output_file% %files% || exit /b 1
+    cl %default_flags% /Fe:%output_file% %files% Ws2_32.lib || exit /b 1
     .\%output_file%
     set test_result=%ERRORLEVEL%
     call :cleanup
