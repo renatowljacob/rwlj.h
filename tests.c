@@ -3343,70 +3343,82 @@ test_file(void)
 
     TEST("Opens, writes, reads, and closes a file")
     {
+        rwljFile_Error err = 0;
         char const contents[] = "hello";
         char read_buf[sizeof(contents)] = { 0 };
         rwljFile file = rwlj_file_open(
-            rwlj_file_test_path, RWLJ_FILE_CREATE | RWLJ_FILE_WRITE
+            rwlj_file_test_path, RWLJ_FILE_CREATE | RWLJ_FILE_WRITE, &err
         );
 
-        rwlj_testing_expect(file.fd.i != -1);
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
+        rwlj_testing_expect(rwlj_file_is_valid(file));
         rwlj_testing_expect_value(
             rwlj_file_write(
                 file,
                 cast(rwljSlice_U8) rwlj_slice_from_ptr(
                     cast(u8 *) contents, 0, rwlj_count_of(contents) - 1
-                )
+                ),
+                &err
             ),
             cast(isize) sizeof(contents) - 1
         );
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
         rwlj_file_close(file);
         rwlj_testing_expect(rwlj_test_file_is_closed(file));
 
-        file = rwlj_file_open(rwlj_file_test_path, RWLJ_FILE_READ);
-        rwlj_testing_expect(file.fd.i != -1);
+        file = rwlj_file_open(rwlj_file_test_path, RWLJ_FILE_READ, &err);
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
+        rwlj_testing_expect(rwlj_file_is_valid(file));
         rwlj_testing_expect_value(
             rwlj_file_read(
                 file,
                 cast(rwljSlice_U8) rwlj_slice_from_ptr(
                     cast(u8 *) read_buf, 0, rwlj_count_of(read_buf) - 1
-                )
+                ),
+                &err
             ),
             cast(isize) rwlj_count_of(contents) - 1
         );
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
         rwlj_testing_expect_value_string(STRING(read_buf), STRING("hello"));
         rwlj_file_close(file);
     }
 
     TEST("Append adds data without replacing existing contents")
     {
+        rwljFile_Error err = 0;
         char const suffix[] = " world";
         char read_buf[sizeof("hello world")] = { 0 };
         rwljFile file = rwlj_file_open(
-            rwlj_file_test_path, RWLJ_FILE_APPEND | RWLJ_FILE_READ
+            rwlj_file_test_path, RWLJ_FILE_APPEND | RWLJ_FILE_READ, &err
         );
 
-        rwlj_testing_expect(file.fd.i != -1);
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
         rwlj_testing_expect_value(
             rwlj_file_write(
                 file,
                 cast(rwljSlice_U8) rwlj_slice_from_ptr(
                     cast(u8 *) suffix, 0, rwlj_count_of(suffix) - 1
-                )
+                ),
+                &err
             ),
             cast(isize) sizeof(suffix) - 1
         );
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
         rwlj_file_close(file);
 
-        file = rwlj_file_open(rwlj_file_test_path, RWLJ_FILE_READ);
+        file = rwlj_file_open(rwlj_file_test_path, RWLJ_FILE_READ, &err);
         rwlj_testing_expect_value(
             rwlj_file_read(
                 file,
                 cast(rwljSlice_U8) rwlj_slice_from_ptr(
                     cast(u8 *) read_buf, 0, rwlj_count_of(read_buf) - 1
-                )
+                ),
+                &err
             ),
             cast(isize) sizeof(read_buf) - 1
         );
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
         rwlj_testing_expect_value_string(
             STRING(read_buf), STRING("hello world")
         );
@@ -3415,8 +3427,10 @@ test_file(void)
 
     TEST("Rejects empty paths")
     {
-        rwljFile file = rwlj_file_open(STRING(""), RWLJ_FILE_READ);
-        rwlj_testing_expect(file.fd.i == -1);
+        rwljFile_Error err = 0;
+        rwljFile file = rwlj_file_open(STRING(""), RWLJ_FILE_READ, &err);
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_BAD_ADDRESS);
+        rwlj_testing_expect(!rwlj_file_is_valid(file));
     }
 
     rwlj_file_delete(rwlj_file_test_path);

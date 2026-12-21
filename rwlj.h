@@ -70,8 +70,8 @@
 #undef WIN32_MEAN_AND_LEAN
 #undef VC_EXTRALEAN
 
-#include <winsock2.h>
 #include <Ws2tcpip.h>
+#include <winsock2.h>
 #endif
 
 // TODO: pthreads / windows.h (?)
@@ -614,6 +614,14 @@ GENERIC_ARRAY(void, Void);
 #define rwlj_slice(slice, start, end)                                          \
     rwlj_slice_from_ptr((slice)->data, (start), (end))
 #define rwlj_slice_from_buf(buf) rwlj_slice_from_ptr(buf, 0, rwlj_count_of(buf))
+#define rwlj_slice_from_string(string, start, end)                             \
+    cast(rwljSlice_U8)                                                         \
+        rwlj_slice_from_ptr(cast(u8 *)(string)->data, (start), (end))
+#define rwlj_slice_from_string16(string, start, end)                           \
+    cast(rwljSlice_U16)                                                        \
+        rwlj_slice_from_ptr(cast(u16 *)(string)->data, (start), (end))
+#define rwlj_slice_from_string_builder(sb, start, end)                         \
+    cast(rwljSlice_U8) rwlj_slice_from_ptr(cast(u8 *)(sb)->buf, (start), (end))
 
 #define rwlj_slice_get(slice, index)                                           \
     (index >= 0 && index < (slice)->len ? (slice)->data[index] : 0)
@@ -924,15 +932,67 @@ enum rwljFile_Standard {
 };
 typedef isize rwljFile_Standard;
 
+enum rwljFile_Error {
+    RWLJ_FILE_ERROR_NONE = 0,
+#ifdef RWLJ_OS_LINUX
+    RWLJ_FILE_ERROR_INTERRUPTED = EINTR,
+    RWLJ_FILE_ERROR_ACCESS_DENIED = EACCES,
+    RWLJ_FILE_ERROR_BAD_ADDRESS = EFAULT,
+    RWLJ_FILE_ERROR_INVALID_ARGUMENT = EINVAL,
+    RWLJ_FILE_ERROR_INVALID_ENCODING = EILSEQ,
+    RWLJ_FILE_ERROR_TOO_MANY_OPEN_FILES = EMFILE,
+    RWLJ_FILE_ERROR_BAD_HANDLE = EBADF,
+    RWLJ_FILE_ERROR_ALREADY_EXISTS = EEXIST,
+    RWLJ_FILE_ERROR_NOT_FOUND = ENOENT,
+    RWLJ_FILE_ERROR_NOT_DIRECTORY = ENOTDIR,
+    RWLJ_FILE_ERROR_NAME_TOO_LONG = ENAMETOOLONG,
+    RWLJ_FILE_ERROR_RESOURCE_BUSY = EBUSY,
+    RWLJ_FILE_ERROR_OUT_OF_MEMORY = ENOMEM,
+    RWLJ_FILE_ERROR_NO_SPACE = ENOSPC,
+    RWLJ_FILE_ERROR_READ_ONLY = EROFS,
+    RWLJ_FILE_ERROR_FILE_TOO_LARGE = EFBIG,
+    RWLJ_FILE_ERROR_QUOTA_EXCEEDED = EDQUOT,
+    RWLJ_FILE_ERROR_TOO_MANY_SYMBOLIC_LINKS = ELOOP,
+    RWLJ_FILE_ERROR_BROKEN_PIPE = EPIPE,
+    RWLJ_FILE_ERROR_IO = EIO,
+#else // RWLJ_OS_WINDOWS
+    RWLJ_FILE_ERROR_INTERRUPTED = ERROR_OPERATION_ABORTED,
+    RWLJ_FILE_ERROR_ACCESS_DENIED = ERROR_ACCESS_DENIED,
+    RWLJ_FILE_ERROR_BAD_ADDRESS = ERROR_NOACCESS,
+    RWLJ_FILE_ERROR_INVALID_ARGUMENT = ERROR_INVALID_PARAMETER,
+    RWLJ_FILE_ERROR_INVALID_ENCODING = ERROR_NO_UNICODE_TRANSLATION,
+    RWLJ_FILE_ERROR_TOO_MANY_OPEN_FILES = ERROR_TOO_MANY_OPEN_FILES,
+    RWLJ_FILE_ERROR_BAD_HANDLE = ERROR_INVALID_HANDLE,
+    RWLJ_FILE_ERROR_ALREADY_EXISTS = ERROR_FILE_EXISTS,
+    RWLJ_FILE_ERROR_NOT_FOUND = ERROR_FILE_NOT_FOUND,
+    RWLJ_FILE_ERROR_NOT_DIRECTORY = ERROR_DIRECTORY,
+    RWLJ_FILE_ERROR_NAME_TOO_LONG = ERROR_FILENAME_EXCED_RANGE,
+    RWLJ_FILE_ERROR_RESOURCE_BUSY = ERROR_SHARING_VIOLATION,
+    RWLJ_FILE_ERROR_OUT_OF_MEMORY = ERROR_NOT_ENOUGH_MEMORY,
+    RWLJ_FILE_ERROR_NO_SPACE = ERROR_DISK_FULL,
+    RWLJ_FILE_ERROR_READ_ONLY = ERROR_WRITE_PROTECT,
+    RWLJ_FILE_ERROR_FILE_TOO_LARGE = ERROR_FILE_TOO_LARGE,
+    RWLJ_FILE_ERROR_QUOTA_EXCEEDED = ERROR_DISK_FULL,
+    RWLJ_FILE_ERROR_TOO_MANY_SYMBOLIC_LINKS = ERROR_CANT_RESOLVE_FILENAME,
+    RWLJ_FILE_ERROR_BROKEN_PIPE = ERROR_BROKEN_PIPE,
+    RWLJ_FILE_ERROR_IO = ERROR_IO_DEVICE,
+#endif
+};
+typedef i32 rwljFile_Error;
+
 rwljFile __rwlj_file_standard[RWLJ_FILE_STANDARD_COUNT] = { 0 };
 bool __rwlj_file_standard_is_set = false;
 
 #ifdef RWLJ_OS_LINUX
+#define rwlj_file_invalid()      { .fd.i = -1 }
+#define rwlj_fd_invalid()        { .i = -1 }
 #define rwlj_fd_get(fd)          ((fd).i)
 #define rwlj_fd_is_valid(fd)     (rwlj_fd_get(fd) != -1)
 #define rwlj_file_to_fd(file)    ((file).fd.i)
 #define rwlj_file_is_valid(file) (rwlj_file_to_fd(file) != -1)
 #else // RWLJ_OS_WINDOWS
+#define rwlj_file_invalid()      { .fd.p = INVALID_HANDLE_VALUE }
+#define rwlj_fd_invalid()        { .p = INVALID_HANDLE_VALUE }
 #define rwlj_fd_get(fd)          ((fd).u)
 #define rwlj_fd_is_valid(fd)     (rwlj_fd_get(fd) != INVALID_HANDLE_VALUE)
 #define rwlj_file_to_fd(file)    ((file).fd.p)
@@ -940,11 +1000,12 @@ bool __rwlj_file_standard_is_set = false;
 #endif
 
 rwljFile *rwlj_get_file_standard(rwljFile_Standard std);
-rwljFile rwlj_file_open(rwljString path, rwljFile_Flags flags);
-isize rwlj_file_write(rwljFile file, rwljSlice_U8 slice);
-isize rwlj_file_read(rwljFile file, rwljSlice_U8 slice);
-void rwlj_file_close(rwljFile file);
-bool rwlj_file_delete(rwljString path);
+rwljFile
+rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error);
+isize rwlj_file_write(rwljFile file, rwljSlice_U8 slice, rwljFile_Error *error);
+isize rwlj_file_read(rwljFile file, rwljSlice_U8 slice, rwljFile_Error *error);
+rwljFile_Error rwlj_file_close(rwljFile file);
+rwljFile_Error rwlj_file_delete(rwljString path);
 
 /*
  *  Sockets
@@ -1001,9 +1062,9 @@ enum rwljSocket_Option {
 };
 typedef isize rwljSocket_Option;
 
-#ifdef RWLJ_OS_LINUX
 enum rwljSocket_Error {
     RWLJ_SOCKET_ERROR_NONE = 0,
+#ifdef RWLJ_OS_LINUX
     RWLJ_SOCKET_ERROR_INTERRUPTED = EINTR,
     RWLJ_SOCKET_ERROR_ACCESS_DENIED = EACCES,
     RWLJ_SOCKET_ERROR_BAD_ADDRESS = EFAULT,
@@ -1037,10 +1098,7 @@ enum rwljSocket_Error {
     RWLJ_SOCKET_ERROR_CONNECTION_REFUSED = ECONNREFUSED,
     RWLJ_SOCKET_ERROR_HOST_DOWN = EHOSTDOWN,
     RWLJ_SOCKET_ERROR_HOST_UNREACHABLE = EHOSTUNREACH,
-};
 #else // RWLJ_OS_WINDOWS
-enum rwljSocket_Error {
-    RWLJ_SOCKET_ERROR_NONE = 0,
     RWLJ_SOCKET_ERROR_INTERRUPTED = WSAEINTR,
     RWLJ_SOCKET_ERROR_ACCESS_DENIED = WSAEACCES,
     RWLJ_SOCKET_ERROR_BAD_ADDRESS = WSAEFAULT,
@@ -1074,8 +1132,8 @@ enum rwljSocket_Error {
     RWLJ_SOCKET_ERROR_CONNECTION_REFUSED = WSAECONNREFUSED,
     RWLJ_SOCKET_ERROR_HOST_DOWN = WSAEHOSTDOWN,
     RWLJ_SOCKET_ERROR_HOST_UNREACHABLE = WSAEHOSTUNREACH,
-};
 #endif
+};
 typedef i32 rwljSocket_Error;
 
 struct rwljSocket_Option_Args {
@@ -1118,10 +1176,12 @@ void rwlj_socket_end(void);
 #define rwlj_socket_host_byte_order_u16(x)    ntohl(x)
 
 #ifdef RWLJ_OS_LINUX
+#define rwlj_socket_invalid()              { .fd.i = -1 }
 #define rwlj_socket_to_fd(socket)          ((socket).fd.i)
 #define rwlj_socket_assign_fd(socket, _fd) ((socket).fd.i = (_fd))
 #define rwlj_socket_is_valid(socket)       (rwlj_socket_to_fd(socket) != -1)
 #else // RWLJ_OS_WINDOWS
+#define rwlj_socket_invalid()              { .fd.u = INVALID_SOCKET }
 #define rwlj_socket_to_fd(socket)          ((socket).fd.u)
 #define rwlj_socket_assign_fd(socket, _fd) ((socket).fd.u = (_fd))
 #define rwlj_socket_is_valid(socket)                                           \
@@ -2646,11 +2706,14 @@ rwlj_get_file_standard(rwljFile_Standard std)
 }
 
 rwljFile
-rwlj_file_open(rwljString path, rwljFile_Flags flags)
+rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
 {
-    rwljFile file = { { .i = -1 } };
+    rwljFile file = rwlj_file_invalid();
 
     if (path.data == NULL || path.len == 0) {
+        if (error != NULL) {
+            *error = RWLJ_FILE_ERROR_BAD_ADDRESS;
+        }
         return file;
     }
 
@@ -2687,6 +2750,9 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags)
     filename[path.len] = '\0';
 
     file.fd.i = open(filename, file_flags, 0644);
+    if (!rwlj_file_is_valid(file) && error != NULL) {
+        *error = errno;
+    }
 
     free(filename);
 
@@ -2694,42 +2760,72 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags)
 }
 
 isize
-rwlj_file_write(rwljFile file, rwljSlice_U8 slice)
+rwlj_file_write(rwljFile file, rwljSlice_U8 slice, rwljFile_Error *error)
 {
     if (slice.data == NULL || slice.len < 0) {
-        return -1;
+        if (error != NULL) {
+            *error = RWLJ_FILE_ERROR_BAD_ADDRESS;
+        }
+
+        return 0;
     }
 
-    return write(cast(i32) file.fd.i, slice.data, cast(usize) slice.len);
+    isize res = write(file.fd.i, slice.data, cast(usize) slice.len);
+    if (res == -1 && error != NULL) {
+        *error = errno;
+        res = 0;
+    }
+
+    return res;
 }
 
 isize
-rwlj_file_read(rwljFile file, rwljSlice_U8 slice)
+rwlj_file_read(rwljFile file, rwljSlice_U8 slice, rwljFile_Error *error)
 {
     if (slice.data == NULL || slice.len < 0) {
-        return -1;
+        if (error != NULL) {
+            *error = RWLJ_FILE_ERROR_BAD_ADDRESS;
+        }
+
+        return 0;
     }
 
-    return read(cast(i32) file.fd.i, slice.data, cast(usize) slice.len);
+    isize res = read(file.fd.i, slice.data, cast(usize) slice.len);
+    if (res == -1 && error != NULL) {
+        *error = errno;
+        res = 0;
+    }
+
+    return res;
 }
 
-void
+rwljFile_Error
 rwlj_file_close(rwljFile file)
 {
-    close(cast(i32) file.fd.i);
+    rwljFile_Error err = 0;
+    i32 res = close(file.fd.i);
+    if (res == -1) {
+        err = errno;
+    }
+
+    return err;
 }
 
-bool
+rwljFile_Error
 rwlj_file_delete(rwljString path)
 {
     char *filename = malloc(cast(usize) path.len + 1);
     rwlj_memory_copy(filename, path.data, cast(usize) path.len);
     filename[path.len] = '\0';
 
-    bool succeeded = !unlink(filename);
+    rwljFile_Error err = 0;
+    i32 res = unlink(filename);
+    if (res == -1) {
+        err = errno;
+    }
     free(filename);
 
-    return succeeded;
+    return err;
 }
 #else // RWLJ_OS_WINDOWS
 rwljFile *
@@ -3172,8 +3268,7 @@ __rwlj_socket_connect(rwljFile_Descriptor socket, rwljSocket_Endpoint const *to)
         cast(struct sockaddr *) & addr,
         cast(socklen_t) rwlj_size_of(addr)
     );
-    bool failed = res == -1;
-    if (failed) {
+    if (res == -1) {
         err = errno;
     }
 
@@ -3210,8 +3305,7 @@ __rwlj_socket_bind(rwljFile_Descriptor socket, rwljSocket_Endpoint const *to)
         cast(struct sockaddr *) & addr,
         cast(socklen_t) rwlj_size_of(addr)
     );
-    bool failed = res == -1;
-    if (failed) {
+    if (res == -1) {
         err = errno;
     }
 
@@ -3239,8 +3333,7 @@ rwlj_socket_tcp_listen(rwljSocket_TCP socket, isize connections)
 
     rwljSocket_Error err = 0;
     i32 res = listen(rwlj_socket_to_fd(socket), _connections);
-    bool failed = res == -1;
-    if (failed) {
+    if (res == -1) {
         err = errno;
     }
 
@@ -3310,8 +3403,7 @@ rwlj_socket_tcp_recv(
 #endif
 
     isize res = recv(rwlj_socket_to_fd(socket), data, len, 0);
-    bool failed = res == -1;
-    if (failed && error != NULL) {
+    if (res == -1 && error != NULL) {
         *error = errno;
     }
 
@@ -3334,8 +3426,7 @@ rwlj_socket_tcp_send(
 #endif
 
     isize res = send(rwlj_socket_to_fd(socket), data, len, 0);
-    bool failed = res == -1;
-    if (failed && error != NULL) {
+    if (res == -1 && error != NULL) {
         *error = errno;
     }
 
@@ -3388,8 +3479,7 @@ rwlj_socket_udp_recv(
         }
     }
 
-    bool failed = res == -1;
-    if (failed && error != NULL) {
+    if (res == -1 && error != NULL) {
         *error = errno;
     }
 
@@ -3429,8 +3519,7 @@ rwlj_socket_udp_send(
         );
     }
 
-    bool failed = res == -1;
-    if (failed && error != NULL) {
+    if (res == -1 && error != NULL) {
         *error = errno;
     }
 
@@ -3542,8 +3631,7 @@ __rwlj_socket_set_option(
                 &optval,
                 cast(socklen_t) rwlj_size_of(optval)
             );
-            bool failed = res == -1;
-            if (failed) {
+            if (res == -1) {
                 err = errno;
                 break;
             }
@@ -3560,8 +3648,7 @@ __rwlj_socket_set_option(
             &optval,
             cast(socklen_t) rwlj_size_of(optval)
         );
-        bool failed = res == -1;
-        if (failed) {
+        if (res == -1) {
             err = errno;
         }
     }
@@ -3598,8 +3685,7 @@ __rwlj_socket_shutdown(rwljFile_Descriptor socket, rwljSocket_Shutdown manner)
 
     rwljSocket_Error err = 0;
     i32 res = shutdown(rwlj_fd_get(socket), how);
-    bool failed = res == -1;
-    if (failed) {
+    if (res == -1) {
         err = errno;
     }
 
@@ -3611,8 +3697,7 @@ __rwlj_socket_close(rwljFile_Descriptor socket)
 {
     rwljSocket_Error err = 0;
     i32 res = close(rwlj_fd_get(socket));
-    bool failed = res == -1;
-    if (failed) {
+    if (res == -1) {
         err = errno;
     }
 
@@ -3731,8 +3816,7 @@ __rwlj_socket_set_option(
                 cast(char *) & optval,
                 cast(socklen_t) rwlj_size_of(optval)
             );
-            bool failed = res == -1;
-            if (failed) {
+            if (res == -1) {
                 err = errno;
                 break;
             }
@@ -3750,8 +3834,7 @@ __rwlj_socket_set_option(
             cast(char *) & optval,
             cast(socklen_t) rwlj_size_of(optval)
         );
-        bool failed = res == -1;
-        if (failed) {
+        if (res == -1) {
             err = errno;
         }
     }
@@ -3787,8 +3870,7 @@ __rwlj_socket_shutdown(rwljFile_Descriptor socket, rwljSocket_Shutdown manner)
 
     rwljSocket_Error err = 0;
     i32 res = shutdown(rwlj_fd_get(socket), how);
-    bool failed = res == -1;
-    if (failed) {
+    if (res == -1) {
         err = errno;
     }
 
@@ -3800,8 +3882,7 @@ __rwlj_socket_close(rwljFile_Descriptor socket)
 {
     rwljSocket_Error err = 0;
     i32 res = closesocket(rwlj_fd_get(socket));
-    bool failed = res == -1;
-    if (failed) {
+    if (res == -1) {
         err = errno;
     }
 
@@ -5876,7 +5957,9 @@ __rwlj_fprintf_va(rwljFile file, bool has_new_line, char const *fmt, va_list ap)
     rwljSlice_U8 slice = rwlj_slice_from_buf(buf);
     isize len = __rwlj_bprintf_va(slice, has_new_line, fmt, ap);
 
-    return rwlj_file_write(file, cast(rwljSlice_U8) rwlj_slice(&slice, 0, len));
+    return rwlj_file_write(
+        file, cast(rwljSlice_U8) rwlj_slice(&slice, 0, len), NULL
+    );
 }
 
 isize
@@ -5975,10 +6058,8 @@ rwlj_bprintln(rwljSlice_U8 buf, rwljString s)
 isize
 rwlj_fprint(rwljFile file, rwljString s)
 {
-    if (rwlj_file_write(
-            file,
-            cast(rwljSlice_U8) rwlj_slice_from_ptr(cast(u8 *) s.data, 0, s.len)
-        ) == -1) {
+    if (rwlj_file_write(file, rwlj_slice_from_string(&s, 0, s.len), NULL) ==
+        -1) {
         return -1;
     }
 
@@ -5994,9 +6075,7 @@ rwlj_fprintln(rwljFile file, rwljString s)
 
     rwljString newline = STRING("\n");
     if (rwlj_file_write(
-            file,
-            cast(rwljSlice_U8)
-                rwlj_slice_from_ptr(cast(u8 *) newline.data, 0, newline.len)
+            file, rwlj_slice_from_string(&newline, 0, newline.len), NULL
         ) == -1) {
         return -1;
     }
@@ -6047,9 +6126,7 @@ rwlj_string_builder_write_i64(rwljString_Builder *sb, i64 number)
 {
     isize start = sb->len;
     sb->len += rwlj_conv_string_from_i64(
-        cast(rwljSlice_U8)
-            rwlj_slice_from_ptr(cast(u8 *) sb->buf, start, sb->capacity),
-        number
+        rwlj_slice_from_string_builder(sb, start, sb->capacity), number
     );
 
     return rwlj_string_from_ptr(sb->buf, start, sb->len);
@@ -6060,10 +6137,7 @@ rwlj_string_builder_write_u64(rwljString_Builder *sb, u64 number, u8 fmt)
 {
     isize start = sb->len;
     sb->len += rwlj_conv_string_from_u64(
-        cast(rwljSlice_U8)
-            rwlj_slice_from_ptr(cast(u8 *) sb->buf, start, sb->capacity),
-        number,
-        fmt
+        rwlj_slice_from_string_builder(sb, start, sb->capacity), number, fmt
     );
 
     return rwlj_string_from_ptr(sb->buf, start, sb->len);
@@ -6079,8 +6153,7 @@ rwlj_string_builder_write_f64(
 {
     isize start = sb->len;
     sb->len += rwlj_conv_string_from_f64(
-        cast(rwljSlice_U8)
-            rwlj_slice_from_ptr(cast(u8 *) sb->buf, start, sb->capacity),
+        rwlj_slice_from_string_builder(sb, start, sb->capacity),
         number,
         fmt,
         precision
@@ -6094,9 +6167,7 @@ rwlj_string_builder_write_string(rwljString_Builder *sb, rwljString s)
 {
     isize start = sb->len;
     sb->len += rwlj_string_write(
-        cast(rwljSlice_U8)
-            rwlj_slice_from_ptr(cast(u8 *) sb->buf, start, sb->capacity),
-        s
+        rwlj_slice_from_string_builder(sb, start, sb->capacity), s
     );
 
     return rwlj_string_from_ptr(sb->buf, start, sb->len);
@@ -6129,11 +6200,7 @@ rwlj_sbprintf(rwljString_Builder *sb, char const *fmt, ...)
 
     va_start(ap, fmt);
     sb->len += __rwlj_bprintf_va(
-        cast(rwljSlice_U8)
-            rwlj_slice_from_ptr(cast(u8 *) sb->buf, start, sb->capacity),
-        false,
-        fmt,
-        ap
+        rwlj_slice_from_string_builder(sb, start, sb->capacity), false, fmt, ap
     );
     va_end(ap);
 
@@ -6148,11 +6215,7 @@ rwlj_sbprintfln(rwljString_Builder *sb, char const *fmt, ...)
 
     va_start(ap, fmt);
     sb->len += __rwlj_bprintf_va(
-        cast(rwljSlice_U8)
-            rwlj_slice_from_ptr(cast(u8 *) sb->buf, start, sb->capacity),
-        true,
-        fmt,
-        ap
+        rwlj_slice_from_string_builder(sb, start, sb->capacity), true, fmt, ap
     );
     va_end(ap);
 
