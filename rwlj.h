@@ -2714,6 +2714,7 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
         if (error != NULL) {
             *error = RWLJ_FILE_ERROR_BAD_ADDRESS;
         }
+
         return file;
     }
 
@@ -2842,11 +2843,15 @@ rwlj_get_file_standard(rwljFile_Standard std)
 }
 
 rwljFile
-rwlj_file_open(rwljString path, rwljFile_Flags flags)
+rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
 {
-    rwljFile file = { { .i = -1 } };
+    rwljFile file = rwlj_file_invalid();
 
     if (path.data == NULL || path.len == 0) {
+        if (error != NULL) {
+            *error = RWLJ_FILE_ERROR_BAD_ADDRESS;
+        }
+
         return file;
     }
 
@@ -2909,6 +2914,8 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags)
         );
         if (handle != INVALID_HANDLE_VALUE) {
             file.fd.p = handle;
+        } else if (error != NULL) {
+            *error = GetLastError();
         }
     }
     if (filepath != NULL) {
@@ -2919,17 +2926,22 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags)
 }
 
 isize
-rwlj_file_write(rwljFile file, rwljSlice_U8 slice)
+rwlj_file_write(rwljFile file, rwljSlice_U8 slice, rwljFile_Error *error)
 {
     if (slice.data == NULL || slice.len < 0) {
-        return -1;
+        if (error != NULL) {
+            *error = RWLJ_FILE_ERROR_BAD_ADDRESS;
+        }
+
+        return 0;
     }
 
     DWORD bytes_written = 0;
     if (!WriteFile(
             file.fd.p, slice.data, cast(DWORD) slice.len, &bytes_written, NULL
-        )) {
-        return -1;
+        ) &&
+        error != NULL) {
+        *error = GetLastError();
     }
 
     return bytes_written;
@@ -2939,45 +2951,64 @@ isize
 rwlj_file_read(rwljFile file, rwljSlice_U8 slice)
 {
     if (slice.data == NULL || slice.len < 0) {
-        return -1;
+        if (error != NULL) {
+            *error = RWLJ_FILE_ERROR_BAD_ADDRESS;
+        }
+
+        return 0;
     }
 
     DWORD bytes_read = 0;
     if (!ReadFile(
-            file.fd.p, slice.data, cast(DWORD) slice.len, &bytes_read, NULL
-        )) {
-        return -1;
+            rwlj_file_to_fd(file),
+            slice.data,
+            cast(DWORD) slice.len,
+            &bytes_read,
+            NULL
+        ) &&
+        error != NULL) {
+        *error = GetLastError();
     }
 
     return bytes_read;
 }
 
-void
+rwljFile_Error
 rwlj_file_close(rwljFile file)
 {
-    CloseHandle(file.fd.p);
+    rwljFile_Error err = 0;
+    if (!CloseHandle(rwlj_file_to_fd(file))) {
+        if (error != NULL) {
+            err = GetLastError();
+        }
+    }
+
+    return err;
 }
 
-bool
+rwljFile_Error
 rwlj_file_delete(rwljString path)
 {
+    rwljFile_Error err = 0;
     i32 len =
         MultiByteToWideChar(CP_UTF8, 0, path.data, cast(i32) path.len, NULL, 0);
     WCHAR *filepath = NULL;
-    bool succeeded = false;
     if (len > 0) {
         filepath = malloc(cast(usize) len + 1);
         MultiByteToWideChar(
             CP_UTF8, 0, path.data, cast(i32) path.len, filepath, len + 1
         );
         filepath[len] = '\0';
-        succeeded = DeleteFileW(filepath);
+
+        if (!DeleteFileW(filepath)) {
+            err = GetLastError();
+        }
     }
     if (filepath != NULL) {
         free(filepath);
     }
 
-    return succeeded;
+    return err;
 }
 #endif
 
