@@ -2592,6 +2592,24 @@ test_string(void)
             rwlj_testing_expect_value_string(c, STRING("eis que a 10/10 IGN"));
         }
     }
+
+    TEST("Reverses string")
+    {
+        u8 buf[rwlj_kb(1)] = { 0 };
+        rwljArena arena = { 0 };
+        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+
+        rwljString s = STRING("The quick brown fox jumps over the lazy dog");
+        rwljString expected =
+            STRING("god yzal eht revo spmuj xof nworb kciuq ehT");
+        rwljString reversed = rwlj_string_reverse(s, &arena);
+
+        rwlj_testing_expect_value(reversed, expected);
+
+        rwljString null_expected = { 0 };
+        rwljString null_reversed = rwlj_string_reverse(null_expected, &arena);
+        rwlj_testing_expect_value(null_reversed, null_expected);
+    }
 }
 
 void

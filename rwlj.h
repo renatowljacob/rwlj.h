@@ -4210,10 +4210,15 @@ rwlj_string_concatenate(rwljString a, rwljString b, rwljArena *arena)
 rwljString
 rwlj_string_reverse(rwljString s, rwljArena *arena)
 {
-    rwlj_unused(s);
-    rwlj_unused(arena);
-    rwlj_not_implemented();
-    return STRING("");
+    rwljString clone = rwlj_string_clone(s, arena);
+    if (clone.data == NULL || s.data == NULL) {
+        return clone;
+    }
+
+    rwljSlice_U8 slice = rwlj_slice_from_string(&clone, 0, clone.len);
+    rwlj_slice_reverse(&slice, u8);
+
+    return clone;
 }
 
 // C string procedures
