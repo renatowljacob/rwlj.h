@@ -1351,12 +1351,11 @@ isize __rwlj_string_index(rwljString s, rwljString substr, bool sensitive);
 #define rwlj_string_index_insensitive(s, substr)                               \
     __rwlj_string_index(s, substr, false)
 
-isize
-__rwlj_string_index_reverse(rwljString s, rwljString substr, bool sensitive);
-#define rwlj_string_index_reverse(s, substr)                                   \
-    __rwlj_string_index_reverse(s, substr, true)
-#define rwlj_string_index_insensitive_reverse(s, substr)                       \
-    __rwlj_string_index_reverse(s, substr, false)
+isize __rwlj_string_last_index(rwljString s, rwljString substr, bool sensitive);
+#define rwlj_string_last_index(s, substr)                                      \
+    __rwlj_string_last_index(s, substr, true)
+#define rwlj_string_last_index_insensitive(s, substr)                          \
+    __rwlj_string_last_index(s, substr, false)
 
 isize __rwlj_string_count(rwljString s, rwljString substr, bool sensitive);
 #define rwlj_string_count(s, substr) __rwlj_string_count(s, substr, true)
@@ -3048,7 +3047,7 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
     switch (cast(enum rwljSocket_Family) address->kind) {
     case RWLJ_SOCKET_FAMILY_IPV4: {
         isize start = 0;
-        isize port_start = rwlj_string_index_reverse(s, STRING(":"));
+        isize port_start = rwlj_string_last_index(s, STRING(":"));
         if (port_start != -1) {
             s = rwlj_string(&s, 0, port_start);
         }
@@ -3094,7 +3093,7 @@ __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
 
         // Skip address disambiguator
         if (s.data[0] == '[') {
-            isize port_start = rwlj_string_index_reverse(s, STRING("]"));
+            isize port_start = rwlj_string_last_index(s, STRING("]"));
             s = rwlj_string(&s, 1, port_start);
         }
 
@@ -3195,7 +3194,7 @@ rwlj_socket_endpoint_from_string(rwljString s, rwljSocket_Endpoint *endpoint)
         }
     }
 
-    isize port_start = rwlj_string_index_reverse(s, STRING(":"));
+    isize port_start = rwlj_string_last_index(s, STRING(":"));
     bool ok = false;
     usize port = rwlj_conv_u64_from_string(
         rwlj_string(&s, port_start + 1, s.len), 'u', &ok
@@ -4090,7 +4089,7 @@ __rwlj_string_index(rwljString s, rwljString substr, bool sensitive)
 }
 
 isize
-__rwlj_string_index_reverse(rwljString s, rwljString substr, bool sensitive)
+__rwlj_string_last_index(rwljString s, rwljString substr, bool sensitive)
 {
     if (substr.len == 0) {
         return 0;
