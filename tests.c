@@ -1535,6 +1535,61 @@ test_formatting(void)
         }
     }
 
+    TEST("Pads with blanks")
+    {
+        u8 buf[rwlj_kb(1)] = { 0 };
+        rwljSlice_U8 buf_slice = rwlj_slice_from_buf(buf);
+
+        {
+            isize value = 22;
+            rwljString s = rwlj_string_from_fmt(&buf_slice, "|%5ld|", value);
+            rwljString expected = STRING("|   22|");
+            rwlj_testing_expect_value(s, expected);
+        }
+        {
+            isize value = -22;
+            rwljString s = rwlj_string_from_fmt(&buf_slice, "|%5ld|", value);
+            rwljString expected = STRING("|  -22|");
+            rwlj_testing_expect_value(s, expected);
+        }
+        {
+            isize value = 0;
+            rwljString s = rwlj_string_from_fmt(&buf_slice, "|%5ld|", value);
+            rwljString expected = STRING("|    0|");
+            rwlj_testing_expect_value(s, expected);
+        }
+        {
+            isize value = 12345;
+            rwljString s = rwlj_string_from_fmt(&buf_slice, "|%5ld|", value);
+            rwljString expected = STRING("|12345|");
+            rwlj_testing_expect_value(s, expected);
+        }
+        {
+            isize value = 1234567;
+            rwljString s = rwlj_string_from_fmt(&buf_slice, "|%5ld|", value);
+            rwljString expected = STRING("|1234567|");
+            rwlj_testing_expect_value(s, expected);
+        }
+        {
+            f64 value = 2.5;
+            rwljString s = rwlj_string_from_fmt(&buf_slice, "|%5g|", value);
+            rwljString expected = STRING("|  2.5|");
+            rwlj_testing_expect_value(s, expected);
+        }
+        {
+            f64 value = -2.5;
+            rwljString s = rwlj_string_from_fmt(&buf_slice, "|%5g|", value);
+            rwljString expected = STRING("| -2.5|");
+            rwlj_testing_expect_value(s, expected);
+        }
+        {
+            void *value = NULL;
+            rwljString s = rwlj_string_from_fmt(&buf_slice, "|%10p|", value);
+            rwljString expected = STRING("|     <nil>|");
+            rwlj_testing_expect_value(s, expected);
+        }
+    }
+
     TEST("Pads with 0s")
     {
         u8 buf[rwlj_kb(1)] = { 0 };

@@ -1011,9 +1011,6 @@ rwljFile_Error rwlj_file_delete(rwljString path);
  *  Sockets
  */
 
-// TODO: Actually make a socket just a struct containing a file descriptor and
-// cast the others to it?
-
 typedef struct rwljSocket_Unix {
     rwljFile_Descriptor fd;
 } rwljSocket_Unix;
@@ -5739,7 +5736,7 @@ __rwlj_bprintf_va(
             }
             // Also skip extra zeros before non-zero value
             state.field_width *= 10;
-            state.field_width += string[i] - 48;
+            state.field_width += string[i] - '0';
         }
 
         // Parse precision
@@ -5759,7 +5756,7 @@ __rwlj_bprintf_va(
             }
             for (; i < buf.len && rwlj_is_digit(string[i]); i += 1) {
                 state.precision *= 10;
-                state.precision += string[i] - 48;
+                state.precision += string[i] - '0';
             }
         }
 
@@ -5871,12 +5868,13 @@ __rwlj_bprintf_va(
         case 'p': {
             void *addr = va_arg(ap, void *);
             if (addr == NULL) {
-                bytes_written += rwlj_string_write(
-                    cast(rwljSlice_U8) rwlj_slice(&buf, bytes_written, buf.len),
+                conv_bytes_written += rwlj_string_write(
+                    cast(rwljSlice_U8)
+                        rwlj_slice(&conv, conv_bytes_written, conv.len),
                     STRING("<nil>")
                 );
 
-                continue;
+                break;
             }
             value.u = cast(uintptr) addr;
 
@@ -5894,45 +5892,51 @@ __rwlj_bprintf_va(
             break;
         }
         case 's': {
-            char *s = va_arg(ap, char *);
-            if (s == NULL) {
+            char *cstr = va_arg(ap, char *);
+            if (cstr == NULL) {
                 continue;
             }
 
+            // Turn cstr into a slice
             rwljString str = rwlj_string_from_ptr(
-                s, 0, rwlj_cstring_len(s, buf.len - bytes_written)
+                cstr, 0, rwlj_cstring_len(cstr, buf.len - bytes_written)
             );
-            bytes_written += rwlj_string_write(
-                cast(rwljSlice_U8) rwlj_slice(&buf, bytes_written, buf.len), str
+            conv_bytes_written += rwlj_string_write(
+                cast(rwljSlice_U8)
+                    rwlj_slice(&conv, conv_bytes_written, conv.len),
+                str
             );
 
-            continue;
+            break;
         }
         case 'S': {
             rwljString s = va_arg(ap, rwljString);
-            bytes_written += rwlj_string_write(
-                cast(rwljSlice_U8) rwlj_slice(&buf, bytes_written, buf.len), s
+            conv_bytes_written += rwlj_string_write(
+                cast(rwljSlice_U8)
+                    rwlj_slice(&conv, conv_bytes_written, conv.len),
+                s
             );
 
-            continue;
+            break;
         }
         case 't': {
             rwljString boolean =
                 va_arg(ap, i32) ? STRING("true") : STRING("false");
-            bytes_written += rwlj_string_write(
-                cast(rwljSlice_U8) rwlj_slice(&buf, bytes_written, buf.len),
+            conv_bytes_written += rwlj_string_write(
+                cast(rwljSlice_U8)
+                    rwlj_slice(&conv, conv_bytes_written, conv.len),
                 boolean
             );
 
-            continue;
+            break;
         }
         case 'c':
             value.i = va_arg(ap, i32);
-            if (rwlj_slice_set(&buf, bytes_written, cast(u8) value.i)) {
+            if (rwlj_slice_set(&conv, conv_bytes_written, cast(u8) value.i)) {
                 bytes_written += 1;
             }
 
-            continue;
+            break;
         }
 
         // Leading chars
@@ -5940,24 +5944,32 @@ __rwlj_bprintf_va(
                      : state.flags.sign           ? '+'
                      : state.flags.blank          ? ' '
                                                   : 0;
-        if (leading) {
-            if (rwlj_slice_set(&buf, bytes_written, leading)) {
-                bytes_written += 1;
+
+        // Left justify with blanks or zeroes
+        if (!state.flags.minus && state.field_width > 0) {
+            if (leading) {
+                if (state.flags.zero &&
+                    rwlj_slice_set(&buf, bytes_written, leading)) {
+                    bytes_written += 1;
+                }
                 state.field_width -= 1;
             }
-        }
 
-        // TODO: LMAO I forgor to add the space padding
+            i32 fill = state.flags.zero ? '0' : ' ';
 
-        // 0/space padding
-        if (state.flags.zero) {
-            isize diff = state.field_width - conv_bytes_written;
-            if (diff > 0) {
+            // Don't pad if conversion is bigger than field width
+            isize padding = state.field_width - conv_bytes_written;
+            if (padding > 0) {
                 usize bytes_to_copy =
-                    cast(usize) rwlj_min(diff, buf.len - bytes_written);
-                rwlj_memory_set(&buf.data[bytes_written], '0', bytes_to_copy);
+                    cast(usize) rwlj_min(padding, buf.len - bytes_written);
+                rwlj_memory_set(&buf.data[bytes_written], fill, bytes_to_copy);
                 bytes_written += cast(isize) bytes_to_copy;
             }
+        }
+        if (!state.flags.zero && leading &&
+            rwlj_slice_set(&buf, bytes_written, leading)) {
+            bytes_written += 1;
+            state.field_width -= 1;
         }
 
         usize bytes_to_copy =
@@ -5965,11 +5977,13 @@ __rwlj_bprintf_va(
         rwlj_memory_copy(&buf.data[bytes_written], conv.data, bytes_to_copy);
         bytes_written += cast(isize) bytes_to_copy;
 
+        // Right justify with blanks
         if (state.flags.minus) {
-            isize diff = state.field_width - conv_bytes_written;
-            if (diff > 0) {
+            // Don't pad if conversion is bigger than field width
+            isize padding = state.field_width - conv_bytes_written;
+            if (padding > 0) {
                 usize _bytes_to_copy =
-                    cast(usize) rwlj_min(diff, buf.len - bytes_written);
+                    cast(usize) rwlj_min(padding, buf.len - bytes_written);
                 rwlj_memory_set(&buf.data[bytes_written], ' ', _bytes_to_copy);
                 bytes_written += cast(isize) _bytes_to_copy;
             }
