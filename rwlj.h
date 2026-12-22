@@ -918,8 +918,8 @@ typedef union rwljFile_Descriptor {
     i32 i;
 } rwljFile_Descriptor;
 
-// TODO: Since we allocate the filename anyways, put it in the struct alongside
-// the allocator (once I implement an allocator interface)
+// TODO: Since we allocate the filename anyways, might as well put it in the
+// struct alongside the allocator (once I implement an allocator interface)
 typedef struct rwljFile {
     rwljFile_Descriptor fd;
 } rwljFile;
@@ -2750,12 +2750,17 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
     rwlj_memory_copy(filename, path.data, cast(usize) path.len);
     filename[path.len] = '\0';
 
+    rwljFile_Error err = 0;
     file.fd.i = open(filename, file_flags, 0644);
-    if (!rwlj_file_is_valid(file) && error != NULL) {
-        *error = errno;
+    if (!rwlj_file_is_valid(file)) {
+        err = errno;
     }
 
     free(filename);
+
+    if (error != NULL) {
+        *error = err;
+    }
 
     return file;
 }
@@ -2771,10 +2776,15 @@ rwlj_file_write(rwljFile file, rwljSlice_U8 slice, rwljFile_Error *error)
         return 0;
     }
 
+    rwljFile_Error err = 0;
     isize res = write(file.fd.i, slice.data, cast(usize) slice.len);
-    if (res == -1 && error != NULL) {
-        *error = errno;
+    if (res == -1) {
+        err = errno;
         res = 0;
+    }
+
+    if (error != NULL) {
+        *error = err;
     }
 
     return res;
@@ -2791,10 +2801,15 @@ rwlj_file_read(rwljFile file, rwljSlice_U8 slice, rwljFile_Error *error)
         return 0;
     }
 
+    rwljFile_Error err = 0;
     isize res = read(file.fd.i, slice.data, cast(usize) slice.len);
-    if (res == -1 && error != NULL) {
-        *error = errno;
+    if (res == -1) {
+        err = errno;
         res = 0;
+    }
+
+    if (error != NULL) {
+        *error = err;
     }
 
     return res;
@@ -2845,6 +2860,7 @@ rwlj_get_file_standard(rwljFile_Standard std)
 rwljFile
 rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
 {
+    rwljFile_Error = 0;
     rwljFile file = rwlj_file_invalid();
 
     if (path.data == NULL || path.len == 0) {
@@ -2914,12 +2930,16 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
         );
         if (handle != INVALID_HANDLE_VALUE) {
             file.fd.p = handle;
-        } else if (error != NULL) {
-            *error = GetLastError();
+        } else {
+            err = GetLastError();
         }
     }
     if (filepath != NULL) {
         free(filepath);
+    }
+
+    if (error != NULL) {
+        *error = err;
     }
 
     return file;
@@ -2936,12 +2956,16 @@ rwlj_file_write(rwljFile file, rwljSlice_U8 slice, rwljFile_Error *error)
         return 0;
     }
 
+    rwljFile_Error err = 0;
     DWORD bytes_written = 0;
     if (!WriteFile(
             file.fd.p, slice.data, cast(DWORD) slice.len, &bytes_written, NULL
-        ) &&
-        error != NULL) {
-        *error = GetLastError();
+        )) {
+        err = GetLastError();
+    }
+
+    if (error != NULL) {
+        *error = err;
     }
 
     return bytes_written;
@@ -2958,6 +2982,7 @@ rwlj_file_read(rwljFile file, rwljSlice_U8 slice)
         return 0;
     }
 
+    rwljFile_Error err = 0;
     DWORD bytes_read = 0;
     if (!ReadFile(
             rwlj_file_to_fd(file),
@@ -2965,9 +2990,12 @@ rwlj_file_read(rwljFile file, rwljSlice_U8 slice)
             cast(DWORD) slice.len,
             &bytes_read,
             NULL
-        ) &&
-        error != NULL) {
-        *error = GetLastError();
+        )) {
+        err = GetLastError();
+    }
+
+    if (error != NULL) {
+        *error = err;
     }
 
     return bytes_read;
@@ -2978,9 +3006,7 @@ rwlj_file_close(rwljFile file)
 {
     rwljFile_Error err = 0;
     if (!CloseHandle(rwlj_file_to_fd(file))) {
-        if (error != NULL) {
-            err = GetLastError();
-        }
+        err = GetLastError();
     }
 
     return err;
@@ -3378,7 +3404,7 @@ rwlj_socket_tcp_accept_peer(
     rwljSocket_Error *error
 )
 {
-    rwljSocket_Error err = RWLJ_SOCKET_ERROR_NONE;
+    rwljSocket_Error err = 0;
     rwljSocket_TCP connection_socket = { 0 };
     if (peer == NULL) {
         rwlj_socket_assign_fd(
@@ -3581,7 +3607,7 @@ __rwlj_socket_create(
 {
     i32 _family = 0;
     i32 _type = 0;
-    rwljSocket_Error err = RWLJ_SOCKET_ERROR_NONE;
+    rwljSocket_Error err = 0;
 
     switch (family) {
     case RWLJ_SOCKET_FAMILY_IPV4:
@@ -3761,7 +3787,7 @@ __rwlj_socket_create(
     i32 _family = 0;
     i32 _type = 0;
     DWORD flags = 0;
-    rwljSocket_Error err = RWLJ_SOCKET_ERROR_NONE;
+    rwljSocket_Error err = 0;
 
     switch (family) {
     case RWLJ_SOCKET_FAMILY_IPV4:
