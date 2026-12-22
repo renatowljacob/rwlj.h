@@ -6447,7 +6447,7 @@ rwlj_time_unix_since(i64 t)
 
 #define TEST(string)                                                           \
     for (bool loop = true, success = true;                                     \
-         loop && rwlj_printfln("[%d] - " string "...", RWLJ_COUNTER);          \
+         loop && rwlj_printfln("[%4d] - " string "...", RWLJ_COUNTER);         \
          loop = false,                                                         \
               success ? rwlj_no_op() : rwlj_println(STRING("FAILED")))
 
