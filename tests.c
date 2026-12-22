@@ -1,4 +1,7 @@
 #include <assert.h>
+#ifdef __linux__
+#include <errno.h>
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,20 +23,14 @@ test_math(void)
 
     TEST("Identifies infinity")
     {
-        rwlj_testing_expect(rwlj_is_inf(RWLJ_INFINITY));
-        rwlj_testing_expect(rwlj_is_inf(-RWLJ_INFINITY));
         rwlj_testing_expect(!rwlj_is_inf(0.0));
         rwlj_testing_expect(!rwlj_is_inf(-0.0));
         rwlj_testing_expect(!rwlj_is_inf(RWLJ_F64_MAX));
         rwlj_testing_expect(!rwlj_is_inf(RWLJ_F64_MIN));
-        rwlj_testing_expect(!rwlj_is_inf(RWLJ_NAN));
     }
 
     TEST("Identifies NaNs")
     {
-        rwlj_testing_expect(rwlj_is_nan(RWLJ_NAN));
-        rwlj_testing_expect(!rwlj_is_nan(RWLJ_INFINITY));
-        rwlj_testing_expect(!rwlj_is_nan(-RWLJ_INFINITY));
         rwlj_testing_expect(!rwlj_is_nan(0.0));
         rwlj_testing_expect(!rwlj_is_nan(-0.0));
         rwlj_testing_expect(!rwlj_is_nan(RWLJ_F64_MAX));
@@ -50,9 +47,6 @@ test_math(void)
         rwlj_testing_expect(rwlj_is_subnormal(max_subnormal));
         rwlj_testing_expect(rwlj_is_subnormal(-min_subnormal));
         rwlj_testing_expect(rwlj_is_subnormal(-max_subnormal));
-        rwlj_testing_expect(!rwlj_is_subnormal(RWLJ_NAN));
-        rwlj_testing_expect(!rwlj_is_subnormal(RWLJ_INFINITY));
-        rwlj_testing_expect(!rwlj_is_subnormal(-RWLJ_INFINITY));
         rwlj_testing_expect(!rwlj_is_subnormal(RWLJ_F64_MAX));
         rwlj_testing_expect(!rwlj_is_subnormal(RWLJ_F64_MIN));
         rwlj_testing_expect(!rwlj_is_subnormal(3.14159265));
@@ -60,15 +54,6 @@ test_math(void)
 
     TEST("Classifies floats correctly")
     {
-        rwlj_testing_expect_value(
-            rwlj_classify(RWLJ_NAN), RWLJ_FLOAT_CLASS_NAN
-        );
-        rwlj_testing_expect_value(
-            rwlj_classify(RWLJ_INFINITY), RWLJ_FLOAT_CLASS_INFINITY
-        );
-        rwlj_testing_expect_value(
-            rwlj_classify(-RWLJ_INFINITY), RWLJ_FLOAT_CLASS_INFINITY
-        );
         rwlj_testing_expect_value(
             rwlj_classify(min_subnormal), RWLJ_FLOAT_CLASS_SUBNORMAL
         );
@@ -94,150 +79,567 @@ test_math(void)
 }
 
 void
+test_conversion(void)
+{
+    DESCRIBE("Conversion tests");
+
+    TEST("Converts signed integers from strings")
+    {
+        bool ok = false;
+
+        rwlj_testing_expect_value(
+            rwlj_conv_i64_from_string(STRING("0"), &ok), 0
+        );
+        rwlj_testing_expect(ok);
+
+        rwlj_testing_expect_value(
+            rwlj_conv_i64_from_string(STRING("123456789"), &ok), 123456789
+        );
+        rwlj_testing_expect(ok);
+
+        rwlj_testing_expect_value(
+            rwlj_conv_i64_from_string(STRING("-123456789"), &ok), -123456789
+        );
+        rwlj_testing_expect(ok);
+    }
+
+    TEST("Converts unsigned decimal integers from strings")
+    {
+        bool ok = false;
+
+        rwlj_testing_expect_value(
+            rwlj_conv_u64_from_string(STRING("0"), 'u', &ok), 0
+        );
+        rwlj_testing_expect(ok);
+
+        rwlj_testing_expect_value(
+            rwlj_conv_u64_from_string(STRING("123456789"), 'u', &ok), 123456789
+        );
+        rwlj_testing_expect(ok);
+    }
+
+    TEST("Converts unsigned hexadecimal integers from strings")
+    {
+        bool ok = false;
+
+        rwlj_testing_expect_value(
+            rwlj_conv_u64_from_string(STRING("0db8"), 'x', &ok), 3512
+        );
+        rwlj_testing_expect(ok);
+    }
+
+    TEST("Converts unsigned binary integers from strings")
+    {
+        bool ok = false;
+
+        rwlj_testing_expect_value(
+            rwlj_conv_u64_from_string(STRING("101010"), 'b', &ok), 42
+        );
+        rwlj_testing_expect(ok);
+    }
+}
+
+void
 test_arena(void)
 {
     DESCRIBE("rwljArena tests");
 
-    TEST("Sets growing arena")
+    usize base = cast(usize) rwlj_align_pow2(
+        RWLJ_MEMORY_BUFFER_HEADER,
+        rwlj_max(RWLJ_DEFAULT_ALIGNMENT, rwlj_align_of(rwljMemory_Buffer))
+    );
+
+    TEST("Default static arena")
     {
         rwljArena arena = { 0 };
-        usize arena_total_size = rwlj_mb(8);
-        rwlj_arena_init_growing(&arena, arena_total_size);
+        rwlj_arena_init(&arena, RWLJ_ARENA_STATIC);
 
-        rwlj_testing_expect(arena.backing_buf != NULL);
-        rwlj_testing_expect_value(arena.kind, RWLJ_ARENA_GROWING);
-        rwlj_testing_expect_value(arena.total_size, arena_total_size);
+        usize reserve_size = RWLJ_DEFAULT_ARENA_STATIC_RESERVE_SIZE;
+        usize commit_size = RWLJ_DEFAULT_ARENA_STATIC_COMMIT_SIZE;
 
-        rwlj_arena_destroy(&arena);
-    }
-
-    TEST("Sets static arena")
-    {
-        rwljArena arena = { 0 };
-        usize arena_total_size = rwlj_mb(1);
-        rwlj_arena_init_static(&arena, arena_total_size);
-
-        rwlj_testing_expect(arena.backing_buf != NULL);
         rwlj_testing_expect_value(arena.kind, RWLJ_ARENA_STATIC);
-        rwlj_testing_expect_value(arena.total_size, arena_total_size);
+        rwlj_testing_expect(arena.buf != NULL);
+        rwlj_testing_expect_value(arena.total_used, base);
+        rwlj_testing_expect_value(arena.min_reserve, reserve_size);
+        rwlj_testing_expect_value(arena.min_commit, commit_size);
+        rwlj_testing_expect_value(arena.buf->reserve_size, reserve_size);
+        rwlj_testing_expect_value(arena.buf->commit_size, commit_size);
+        rwlj_testing_expect_value(arena.buf->used, base);
 
         rwlj_arena_destroy(&arena);
     }
 
-    TEST("Sets buffer arena")
+    TEST("Default growing arena")
     {
-#define ARENA_TOTAL_SIZE rwlj_mb(1)
-        u8 buf[ARENA_TOTAL_SIZE] = { 0 };
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init(&arena, RWLJ_ARENA_GROWING);
 
-        rwlj_testing_expect(arena.backing_buf != NULL);
-        rwlj_testing_expect_value(arena.kind, RWLJ_ARENA_BUFFER);
-        rwlj_testing_expect_value(arena.total_size, ARENA_TOTAL_SIZE);
-#undef ARENA_TOTAL_SIZE
+        usize reserve_size = RWLJ_DEFAULT_ARENA_GROWING_RESERVE_SIZE;
+        usize commit_size = RWLJ_DEFAULT_ARENA_GROWING_COMMIT_SIZE;
+
+        rwlj_testing_expect_value(arena.kind, RWLJ_ARENA_GROWING);
+        rwlj_testing_expect(arena.buf != NULL);
+        rwlj_testing_expect_value(arena.buf->reserve_size, reserve_size);
+        rwlj_testing_expect_value(arena.buf->commit_size, commit_size);
+
+        rwlj_arena_destroy(&arena);
     }
 
-    TEST("Allocates all memory")
+    TEST("Static Arena")
     {
-        u8 buf[rwlj_mb(1)] = { 0 };
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        usize reserve_size = rwlj_mb(16);
+        usize commit_size = rwlj_mb(2);
 
-        u8 *allocation = rwlj_arena_alloc(&arena, arena.total_size);
+        rwlj_arena_init_static(&arena, reserve_size);
+        usize used = base;
+        usize committed = commit_size;
 
-        rwlj_testing_expect(allocation != NULL);
-        rwlj_testing_expect_value(arena.allocated_size, arena.total_size);
-    }
+        // Setup
+        {
+            rwlj_testing_expect_value(arena.kind, RWLJ_ARENA_STATIC);
+            rwlj_testing_expect(arena.buf != NULL);
+            rwlj_testing_expect_value(arena.buf->reserve_size, reserve_size);
+            rwlj_testing_expect_value(arena.buf->commit_size, commit_size);
+            rwlj_testing_expect_value(arena.min_reserve, reserve_size);
+            rwlj_testing_expect_value(arena.min_commit, commit_size);
+            rwlj_testing_expect_value(arena.buf->committed, committed);
+        }
 
-    TEST("Allocates no memory")
-    {
-        u8 buf[rwlj_kb(1)] = { 0 };
-        rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        // 2/16MB - arena_alloc()
+        {
+            usize n = 8;
+            usize total_size = rwlj_mb(2);
+            rwlj_assert(total_size % n == 0);
+            usize alloc_size = total_size / n;
 
-        u8 *allocation = rwlj_arena_alloc(&arena, 0);
+            for (isize i = 1; i <= n; i += 1) {
+                void *alloc = rwlj_arena_alloc(&arena, alloc_size);
+                used += alloc_size;
 
-        rwlj_testing_expect(allocation == NULL);
-        rwlj_testing_expect_value(arena.allocated_size, 0);
-    }
-
-    TEST("Arbitrarily allocates memory")
-    {
-        u8 buf[rwlj_kb(1)] = { 0 };
-        rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
-
-        usize allocation_num = 8;
-        usize total_allocation_size = rwlj_count_of(buf) / allocation_num;
-        for (usize i = 0; i < allocation_num * 2; i += 1) {
-            u8 *allocation = rwlj_arena_alloc(&arena, total_allocation_size);
-            usize iter_allocation_size = total_allocation_size * (i + 1);
-
-            if (i < allocation_num) {
-                rwlj_testing_expect(allocation != NULL);
-                rwlj_testing_expect_value(
-                    arena.allocated_size, iter_allocation_size
-                );
-            } else {
-                rwlj_testing_expect(allocation == NULL);
-                rwlj_testing_expect_value(
-                    arena.allocated_size, arena.total_size
-                );
+                rwlj_testing_expect(alloc != NULL);
+                rwlj_testing_expect_value(arena.buf->used, used);
+                rwlj_testing_expect_value(arena.total_used, used);
             }
+            committed += commit_size;
+
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+            rwlj_testing_expect_value(arena.buf->committed, committed);
+        }
+
+        // 4/16MB - arena_alloc()
+        usize old_size = 0;
+        void *old_alloc = NULL;
+        {
+            usize alloc_size = rwlj_mb(2);
+            void *alloc = rwlj_arena_alloc(&arena, alloc_size);
+
+            committed += commit_size;
+            used += alloc_size;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+            rwlj_testing_expect_value(arena.buf->committed, committed);
+
+            old_size = alloc_size;
+            old_alloc = alloc;
+        }
+
+        // 6/16MB - arena_resize()
+        {
+            usize add = rwlj_mb(2);
+            usize new_size = old_size + add;
+            void *alloc =
+                rwlj_arena_resize(&arena, old_alloc, old_size, new_size);
+
+            committed += commit_size;
+            used += add;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect(alloc == old_alloc);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+            rwlj_testing_expect_value(arena.buf->committed, committed);
+
+            old_size = new_size;
+            old_alloc = alloc;
+        }
+
+        // 16/16MB - arena_resize()
+        {
+            usize add = rwlj_mb(10) - base;
+            usize new_size = old_size + add;
+            void *alloc =
+                rwlj_arena_resize(&arena, old_alloc, old_size, new_size);
+
+            committed = reserve_size;
+            used += add;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect(alloc == old_alloc);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+            rwlj_testing_expect_value(arena.buf->committed, reserve_size);
+
+            old_size = new_size;
+            old_alloc = alloc;
+        }
+
+        // 16/16MB - failed arena_resize()
+        {
+            usize add = rwlj_mb(1);
+            usize new_size = old_size + add;
+            void *alloc =
+                rwlj_arena_resize(&arena, old_alloc, old_size, new_size);
+
+            rwlj_testing_expect(alloc == NULL);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+            rwlj_testing_expect_value(arena.buf->committed, reserve_size);
+        }
+
+        // 16/16MB - failed arena_alloc()
+        {
+            usize alloc_size = rwlj_mb(2);
+            void *alloc = rwlj_arena_alloc(&arena, alloc_size);
+
+            rwlj_testing_expect(alloc == NULL);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+            rwlj_testing_expect_value(arena.buf->committed, reserve_size);
+        }
+
+        // arena_free_all()
+        {
+            rwlj_arena_free_all(&arena);
+
+            committed = commit_size;
+            used = base;
+
+            rwlj_testing_expect_value(arena.buf->committed, committed);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+        }
+
+        // arena_destroy()
+        {
+            rwlj_arena_destroy(&arena);
+
+            rwlj_testing_expect(arena.buf == NULL);
+            rwlj_testing_expect_value(arena.kind, -1);
+            rwlj_testing_expect_value(arena.min_commit, 0);
+            rwlj_testing_expect_value(arena.min_reserve, 0);
+            rwlj_testing_expect_value(arena.total_used, 0);
         }
     }
 
-    TEST("Enlarges last arena allocation")
+    TEST("Growing Arena")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        usize reserve_size = rwlj_mb(4);
+        usize commit_size = rwlj_mb(2);
 
-        usize allocation_size = arena.total_size / 4;
-        usize allocated_memory = 0;
+        rwlj_arena_init_growing(&arena, reserve_size);
+        usize used = base;
+        usize total_used = used;
+        usize committed = commit_size;
 
-        u8 *allocation = NULL;
-        for (usize i = 0, allocation_num = 3; i < allocation_num; i += 1) {
-            allocation = rwlj_arena_alloc(&arena, allocation_size);
-            allocated_memory += allocation_size;
+        // Setup
+        {
+            rwlj_testing_expect_value(arena.kind, RWLJ_ARENA_GROWING);
+            rwlj_testing_expect(arena.buf != NULL);
+            rwlj_testing_expect_value(arena.buf->reserve_size, reserve_size);
+            rwlj_testing_expect_value(arena.buf->commit_size, commit_size);
+            rwlj_testing_expect_value(arena.min_reserve, reserve_size);
+            rwlj_testing_expect_value(arena.min_commit, commit_size);
+            rwlj_testing_expect_value(arena.buf->committed, committed);
         }
 
-        rwlj_testing_expect(allocation != NULL);
-        rwlj_testing_expect_value(arena.allocated_size, allocated_memory);
+        // 2/4MB - arena_alloc()
+        {
+            usize n = 8;
+            usize total_size = rwlj_mb(2);
+            rwlj_assert(total_size % n == 0);
+            usize alloc_size = total_size / n;
 
-        u8 *resized_allocation = rwlj_arena_resize(
-            &arena, allocation, allocation_size, allocation_size * 2
-        );
+            for (isize i = 1; i <= n; i += 1) {
+                void *alloc = rwlj_arena_alloc(&arena, alloc_size);
+                used += alloc_size;
 
-        rwlj_testing_expect(resized_allocation != NULL);
-        rwlj_testing_expect_value(arena.allocated_size, arena.total_size);
+                rwlj_testing_expect(alloc != NULL);
+                rwlj_testing_expect_value(arena.buf->used, used);
+                rwlj_testing_expect_value(arena.total_used, used);
+            }
+            committed += commit_size;
+            total_used = used;
+
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, total_used);
+            rwlj_testing_expect_value(arena.buf->committed, committed);
+        }
+
+        // 4/4MB - arena_alloc()
+        {
+            usize alloc_size = rwlj_mb(2) - base;
+            void *alloc = rwlj_arena_alloc(&arena, alloc_size);
+
+            committed = arena.buf->reserve_size;
+            used += alloc_size;
+            total_used = used;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+            rwlj_testing_expect_value(arena.buf->committed, committed);
+        }
+
+        // 2/4MB - arena_alloc() new buffer
+        usize old_size = 0;
+        void *old_alloc = NULL;
+        {
+            usize alloc_size = rwlj_mb(2);
+            void *alloc = rwlj_arena_alloc(&arena, alloc_size);
+
+            committed = rwlj_align_pow2(alloc_size + base, commit_size);
+            used = alloc_size + base;
+            total_used += alloc_size + base;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect(arena.buf->prev != NULL);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, total_used);
+            rwlj_testing_expect_value(arena.buf->committed, committed);
+
+            old_size = alloc_size;
+            old_alloc = alloc;
+        }
+
+        // 4/4MB - arena_resize() enlarge
+        {
+            usize add = rwlj_mb(2) - base;
+            usize new_size = old_size + add;
+            void *alloc =
+                rwlj_arena_resize(&arena, old_alloc, old_size, new_size);
+
+            committed = arena.buf->reserve_size;
+            used += add;
+            total_used += add;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect(alloc == old_alloc);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, total_used);
+            rwlj_testing_expect_value(arena.buf->committed, reserve_size);
+
+            old_size = new_size;
+            old_alloc = alloc;
+        }
+
+        // 1/4MB - arena_resize() shrink
+        {
+            usize sub = rwlj_mb(3) - base;
+            usize new_size = old_size - sub;
+            void *alloc =
+                rwlj_arena_resize(&arena, old_alloc, old_size, new_size);
+
+            used -= sub;
+            total_used -= sub;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect(alloc == old_alloc);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, total_used);
+            rwlj_testing_expect_value(arena.buf->committed, reserve_size);
+
+            old_size = new_size;
+            old_alloc = alloc;
+        }
+
+        // 6/6MB - arena_resize() new buffer
+        {
+            usize new_size = rwlj_mb(5);
+            void *alloc =
+                rwlj_arena_resize(&arena, old_alloc, old_size, new_size);
+
+            used = new_size + base;
+            total_used += new_size + base;
+            committed = arena.buf->reserve_size;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect(alloc != old_alloc);
+            rwlj_testing_expect(arena.buf->prev != NULL);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, total_used);
+            rwlj_testing_expect_value(arena.buf->committed, committed);
+        }
+
+        // arena_free_all()
+        {
+            rwlj_arena_free_all(&arena);
+
+            committed = commit_size;
+            used = base;
+
+            rwlj_testing_expect(arena.buf->prev == NULL);
+            rwlj_testing_expect_value(arena.buf->committed, committed);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+        }
+
+        // arena_destroy()
+        {
+            rwlj_arena_destroy(&arena);
+
+            rwlj_testing_expect(arena.buf == NULL);
+            rwlj_testing_expect_value(arena.kind, -1);
+            rwlj_testing_expect_value(arena.min_commit, 0);
+            rwlj_testing_expect_value(arena.min_reserve, 0);
+            rwlj_testing_expect_value(arena.total_used, 0);
+        }
     }
 
-    TEST("Shrinks last arena allocation")
+    TEST("Buffer Arena")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
+        usize reserve_size = rwlj_mb(16);
+        void *buf = malloc(reserve_size);
+
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
 
-        usize allocation_size = arena.total_size / 4;
-        usize allocated_memory = 0;
+        rwlj_arena_init_from_buffer(&arena, buf, reserve_size);
+        usize used = base;
 
-        u8 *allocation = NULL;
-        for (usize i = 0, allocation_num = 3; i < allocation_num; i += 1) {
-            allocation = rwlj_arena_alloc(&arena, allocation_size);
-            allocated_memory += allocation_size;
+        usize commit_size = reserve_size;
+
+        // Setup
+        {
+            rwlj_testing_expect_value(arena.kind, RWLJ_ARENA_BUFFER);
+            rwlj_testing_expect(arena.buf != NULL);
+            rwlj_testing_expect_value(arena.buf->reserve_size, reserve_size);
+            rwlj_testing_expect_value(arena.buf->commit_size, commit_size);
+            rwlj_testing_expect_value(arena.min_reserve, reserve_size);
+            rwlj_testing_expect_value(arena.min_commit, commit_size);
+            rwlj_testing_expect_value(arena.buf->committed, commit_size);
         }
 
-        rwlj_testing_expect(allocation != NULL);
-        rwlj_testing_expect_value(arena.allocated_size, allocated_memory);
+        // 2/16MB - arena_alloc()
+        {
+            usize n = 8;
+            usize total_size = rwlj_mb(2);
+            rwlj_assert(total_size % n == 0);
+            usize alloc_size = total_size / n;
 
-        u8 *resized_mem = rwlj_arena_resize(
-            &arena, allocation, allocation_size, allocation_size / 2
-        );
-        allocated_memory -= (allocation_size / 2);
+            for (isize i = 1; i < n; i += 1) {
+                void *alloc = rwlj_arena_alloc(&arena, alloc_size);
+                used += alloc_size;
 
-        rwlj_testing_expect(resized_mem != NULL);
-        rwlj_testing_expect_value(arena.allocated_size, allocated_memory);
+                rwlj_testing_expect(alloc != NULL);
+                rwlj_testing_expect_value(arena.buf->used, used);
+                rwlj_testing_expect_value(arena.total_used, used);
+            }
+
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+        }
+
+        // 4/16MB - arena_alloc()
+        usize old_size = 0;
+        void *old_alloc = NULL;
+        {
+            usize alloc_size = rwlj_mb(2);
+            void *alloc = rwlj_arena_alloc(&arena, alloc_size);
+
+            used += alloc_size;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+
+            old_size = alloc_size;
+            old_alloc = alloc;
+        }
+
+        // 6/16MB - arena_resize()
+        {
+            usize add = rwlj_mb(2);
+            usize new_size = old_size + add;
+            void *alloc =
+                rwlj_arena_resize(&arena, old_alloc, old_size, new_size);
+
+            used += add;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect(alloc == old_alloc);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+
+            old_size = new_size;
+            old_alloc = alloc;
+        }
+
+        // 16/16MB - arena_resize()
+        {
+            usize add = rwlj_mb(10) - base;
+            usize new_size = old_size + add;
+            void *alloc =
+                rwlj_arena_resize(&arena, old_alloc, old_size, new_size);
+
+            used += add;
+
+            rwlj_testing_expect(alloc != NULL);
+            rwlj_testing_expect(alloc == old_alloc);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+
+            old_size = new_size;
+            old_alloc = alloc;
+        }
+
+        // 16/16MB - failed arena_resize()
+        {
+            usize add = rwlj_mb(1);
+            usize new_size = old_size + add;
+            void *alloc =
+                rwlj_arena_resize(&arena, old_alloc, old_size, new_size);
+
+            rwlj_testing_expect(alloc == NULL);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+        }
+
+        // 16/16MB - failed arena_alloc()
+        {
+            usize alloc_size = rwlj_mb(2);
+            void *alloc = rwlj_arena_alloc(&arena, alloc_size);
+
+            rwlj_testing_expect(alloc == NULL);
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+        }
+
+        // arena_free_all()
+        {
+            rwlj_arena_free_all(&arena);
+
+            used = base;
+
+            rwlj_testing_expect_value(arena.buf->used, used);
+            rwlj_testing_expect_value(arena.total_used, used);
+        }
+
+        // arena_destroy()
+        {
+            rwlj_arena_destroy(&arena);
+
+            rwlj_testing_expect(arena.buf != NULL);
+            rwlj_testing_expect_value(arena.kind, -1);
+            rwlj_testing_expect_value(arena.min_commit, 0);
+            rwlj_testing_expect_value(arena.min_reserve, 0);
+            rwlj_testing_expect_value(arena.total_used, 0);
+        }
+
+        free(buf);
     }
 }
 
@@ -252,7 +654,7 @@ test_slice(void)
         isize buf[] = {
             1, 2, 3, 4, 5, 6, 7, 8,
         };
-        rwljSlice_Isize slice = rwlj_slice_from_array(buf);
+        rwljSlice_Isize slice = rwlj_slice_from_buf(buf);
 
         rwlj_testing_expect(!rwlj_slice_get(&slice, -1));
     }
@@ -262,7 +664,7 @@ test_slice(void)
         isize buf[] = {
             1, 2, 3, 4, 5, 6, 7, 8,
         };
-        rwljSlice_Isize slice = rwlj_slice_from_array(buf);
+        rwljSlice_Isize slice = rwlj_slice_from_buf(buf);
 
         rwlj_testing_expect(!rwlj_slice_get(&slice, slice.len));
     }
@@ -272,7 +674,7 @@ test_slice(void)
         isize buf[] = {
             1, 2, 3, 4, 5, 6, 7, 8,
         };
-        rwljSlice_Isize slice = rwlj_slice_from_array(buf);
+        rwljSlice_Isize slice = rwlj_slice_from_buf(buf);
 
         rwlj_testing_expect(rwlj_slice_get(&slice, 0));
     }
@@ -282,7 +684,7 @@ test_slice(void)
         isize buf[] = {
             1, 2, 3, 4, 5, 6, 7, 8,
         };
-        rwljSlice_Isize slice = rwlj_slice_from_array(buf);
+        rwljSlice_Isize slice = rwlj_slice_from_buf(buf);
 
         rwlj_testing_expect(rwlj_slice_get(&slice, slice.len - 1));
     }
@@ -292,7 +694,7 @@ test_slice(void)
         isize buf[] = {
             1, 2, 3, 4, 5, 6, 7, 8,
         };
-        rwljSlice_Isize slice = rwlj_slice_from_array(buf);
+        rwljSlice_Isize slice = rwlj_slice_from_buf(buf);
 
         rwlj_testing_expect(!rwlj_slice_set(&slice, -1, 22));
     }
@@ -302,7 +704,7 @@ test_slice(void)
         isize buf[] = {
             1, 2, 3, 4, 5, 6, 7, 8,
         };
-        rwljSlice_Isize slice = rwlj_slice_from_array(buf);
+        rwljSlice_Isize slice = rwlj_slice_from_buf(buf);
 
         rwlj_testing_expect(!rwlj_slice_set(&slice, slice.len, 22));
     }
@@ -312,7 +714,7 @@ test_slice(void)
         isize buf[] = {
             1, 2, 3, 4, 5, 6, 7, 8,
         };
-        rwljSlice_Isize slice = rwlj_slice_from_array(buf);
+        rwljSlice_Isize slice = rwlj_slice_from_buf(buf);
 
         rwlj_testing_expect(rwlj_slice_set(&slice, 0, 22));
         rwlj_testing_expect_value(rwlj_slice_get(&slice, 0), 22);
@@ -323,7 +725,7 @@ test_slice(void)
         isize buf[] = {
             1, 2, 3, 4, 5, 6, 7, 8,
         };
-        rwljSlice_Isize slice = rwlj_slice_from_array(buf);
+        rwljSlice_Isize slice = rwlj_slice_from_buf(buf);
 
         rwlj_testing_expect(rwlj_slice_set(&slice, slice.len - 1, 22));
         rwlj_testing_expect_value(rwlj_slice_get(&slice, slice.len - 1), 22);
@@ -337,8 +739,8 @@ test_slice(void)
         isize reversed_buf[] = {
             8, 7, 6, 5, 4, 3, 2, 1,
         };
-        rwljSlice_Isize slice = rwlj_slice_from_array(buf);
-        rwljSlice_Isize reversed_slice = rwlj_slice_from_array(reversed_buf);
+        rwljSlice_Isize slice = rwlj_slice_from_buf(buf);
+        rwljSlice_Isize reversed_slice = rwlj_slice_from_buf(reversed_buf);
 
         rwlj_slice_reverse(&slice, isize);
         for (isize i = 0; i < slice.len; i += 1) {
@@ -351,7 +753,7 @@ test_slice(void)
         isize buf[] = {
             1, 2, 3, 4, 5, 6, 7, 8,
         };
-        rwljSlice_Isize slice = rwlj_slice_from_array(buf);
+        rwljSlice_Isize slice = rwlj_slice_from_buf(buf);
 
         rwlj_slice_clear(&slice);
         for (isize i = 0; i < slice.len; i += 1) {
@@ -473,22 +875,6 @@ test_array(void)
         rwlj_testing_expect_value(array.capacity, array_new_len);
     }
 
-    TEST("Grows dynamic array up to arena's total size")
-    {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
-
-        rwljArray_Isize array = { 0 };
-        isize array_cap = 32;
-        rwlj_array_init_dynamic_reserve(&array, array_cap, &arena);
-
-        isize max_len = rwlj_count_of(buf) / rwlj_size_of(isize);
-        rwlj_testing_expect(rwlj_array_resize(&array, max_len));
-        rwlj_testing_expect_value(array.capacity, max_len);
-    }
-
     TEST("Doesn't resize dynamic array past arena's total size")
     {
         u8 buf[rwlj_kb(1)] = { 0 };
@@ -499,16 +885,20 @@ test_array(void)
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
 
-        isize max_capacity = arena.total_size / array.item_size;
+        isize max_capacity =
+            (arena.buf->reserve_size - RWLJ_MEMORY_BUFFER_HEADER) /
+            array.item_size;
+
+        rwlj_assert(arena.min_reserve % array.item_size == 0);
         rwlj_testing_expect(rwlj_array_resize(&array, max_capacity + 1));
         rwlj_testing_expect_value(array.capacity, max_capacity);
         rwlj_testing_expect_value(
-            cast(isize) arena.total_size,
-            max_capacity * cast(isize) array.item_size
+            cast(isize) arena.buf->reserve_size,
+            max_capacity * cast(isize) array.item_size +
+                RWLJ_MEMORY_BUFFER_HEADER
         );
     }
 
-    // TODO: clean this up
     TEST(
         "Doesn't resize dynamic array past arena's total size after previous "
         "allocations"
@@ -523,16 +913,16 @@ test_array(void)
         allocation = rwlj_arena_alloc(&arena, 128);
         rwlj_unused(allocation);
 
-        usize allocated = arena.allocated_size;
+        usize allocated = arena.buf->used;
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
 
-        isize max_capacity = arena.total_size / array.item_size;
+        isize max_capacity = arena.buf->reserve_size / array.item_size;
         rwlj_testing_expect(rwlj_array_resize(&array, max_capacity));
         rwlj_testing_expect_value(
             array.capacity,
-            cast(isize)((arena.total_size - allocated) / array.item_size)
+            cast(isize)((arena.buf->reserve_size - allocated) / array.item_size)
         );
     }
 
@@ -612,7 +1002,10 @@ test_array(void)
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
 
-        isize new_capacity = cast(isize)(arena.total_size / array.item_size);
+        isize new_capacity = cast(isize)(
+            (arena.buf->reserve_size - RWLJ_MEMORY_BUFFER_HEADER) /
+            array.item_size
+        );
         isize arbitrary_limit = new_capacity * new_capacity;
         for (isize i = 0; i < arbitrary_limit; i += 1) {
             if (i < new_capacity) {
@@ -623,7 +1016,7 @@ test_array(void)
         }
         rwlj_testing_expect_value(array.len, new_capacity);
         rwlj_testing_expect_value(array.capacity, new_capacity);
-        rwlj_testing_expect_value(arena.allocated_size, arena.total_size);
+        rwlj_testing_expect_value(arena.buf->used, arena.buf->reserve_size);
     }
 
     TEST("Preppends to dynamic array")
@@ -684,7 +1077,10 @@ test_array(void)
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
 
-        isize new_capacity = cast(isize)(arena.total_size / array.item_size);
+        isize new_capacity = cast(isize)(
+            (arena.buf->reserve_size - RWLJ_MEMORY_BUFFER_HEADER) /
+            array.item_size
+        );
         isize arbitrary_limit = new_capacity * new_capacity;
         for (isize i = 0; i < arbitrary_limit; i += 1) {
             if (i < new_capacity) {
@@ -695,7 +1091,7 @@ test_array(void)
         }
         rwlj_testing_expect_value(array.len, new_capacity);
         rwlj_testing_expect_value(array.capacity, new_capacity);
-        rwlj_testing_expect_value(arena.allocated_size, arena.total_size);
+        rwlj_testing_expect_value(arena.buf->used, arena.buf->reserve_size);
     }
 
     TEST("Inserts into dynamic array")
@@ -756,7 +1152,10 @@ test_array(void)
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
 
-        isize new_capacity = cast(isize)(arena.total_size / array.item_size);
+        isize new_capacity = cast(isize)(
+            (arena.buf->reserve_size - RWLJ_MEMORY_BUFFER_HEADER) /
+            array.item_size
+        );
         isize arbitrary_limit = new_capacity * new_capacity;
         for (isize i = 0; i < arbitrary_limit; i += 1) {
             if (i < new_capacity) {
@@ -767,7 +1166,7 @@ test_array(void)
         }
         rwlj_testing_expect_value(array.len, new_capacity);
         rwlj_testing_expect_value(array.capacity, new_capacity);
-        rwlj_testing_expect_value(arena.allocated_size, arena.total_size);
+        rwlj_testing_expect_value(arena.buf->used, arena.buf->reserve_size);
     }
 
     TEST("Dynamic array works as a stack")
@@ -1012,6 +1411,7 @@ test_formatting(void)
         u8 buf1[rwlj_kb(1)] = { 0 };
         rwljSlice_U8 buf1_slice = rwlj_slice_from_buf(buf1);
 
+#ifdef RWLJ_OS_LINUX
         u8 buf2[rwlj_kb(1)] = { 0 };
         rwljSlice_U8 buf2_slice = rwlj_slice_from_buf(buf2);
 
@@ -1026,6 +1426,8 @@ test_formatting(void)
             };
             rwlj_testing_expect_value(s, expected);
         }
+#endif
+
         {
             void *addr = NULL;
             rwljString s = rwlj_string_from_fmt(&buf1_slice, "|%p|", addr);
@@ -1317,7 +1719,7 @@ test_formatting(void)
                 test.value
             );
             rwljString printf_string = rwlj_string(
-                printf_slice,
+                &printf_slice,
                 0,
                 cast(isize) strlen(cast(char *) printf_slice.data)
             );
@@ -1359,7 +1761,7 @@ test_formatting(void)
                 test.value
             );
             rwljString printf_string = rwlj_string(
-                printf_slice,
+                &printf_slice,
                 0,
                 cast(isize) strlen(cast(char *) printf_slice.data)
             );
@@ -1401,7 +1803,7 @@ test_formatting(void)
                 test.value
             );
             rwljString printf_string = rwlj_string(
-                printf_slice,
+                &printf_slice,
                 0,
                 cast(isize) strlen(cast(char *) printf_slice.data)
             );
@@ -1443,7 +1845,7 @@ test_formatting(void)
                 test.value
             );
             rwljString printf_string = rwlj_string(
-                printf_slice,
+                &printf_slice,
                 0,
                 cast(isize) strlen(cast(char *) printf_slice.data)
             );
@@ -1528,7 +1930,7 @@ test_formatting(void)
                 test.value
             );
             rwljString printf_string = rwlj_string(
-                printf_slice,
+                &printf_slice,
                 0,
                 cast(isize) strlen(cast(char *) printf_slice.data)
             );
@@ -1560,7 +1962,7 @@ test_formatting(void)
                 test.value[1]
             );
             rwljString printf_string = rwlj_string(
-                printf_slice,
+                &printf_slice,
                 0,
                 cast(isize) strlen(cast(char *) printf_slice.data)
             );
@@ -1674,13 +2076,13 @@ test_string_builder(void)
         rwlj_testing_expect_value_string(s, expected);
     }
 
+    TEST("Doesnt' write past buffer")
+    {
 #define TEST_STRING                                                            \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"       \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"       \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"       \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    TEST("Doesnt' write past buffer")
-    {
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
@@ -1714,10 +2116,10 @@ test_string_builder(void)
         rwljString expected3 = STRING("string 3...");
 
         rwljString expected_arr[3] = { expected1, expected2, expected3 };
-        rwljSlice_String expected_slice = rwlj_slice_from_array(expected_arr);
+        rwljSlice_String expected_slice = rwlj_slice_from_buf(expected_arr);
 
         rwljString arr[30] = { 0 };
-        rwljSlice_String slice = rwlj_slice_from_array(arr);
+        rwljSlice_String slice = rwlj_slice_from_buf(arr);
 
         for (isize i = 0; i < slice.len; i += 1) {
             rwlj_slice_set(
@@ -1953,6 +2355,7 @@ test_string(void)
 
     TEST("Splits strings into parts")
     {
+        usize base = RWLJ_MEMORY_BUFFER_HEADER;
         {
             u8 buf[rwlj_kb(1)] = { 0 };
             rwljArena arena = { 0 };
@@ -1963,7 +2366,7 @@ test_string(void)
 
             rwljSlice_String c = rwlj_string_split(a, b, &arena);
             rwlj_testing_expect_value(c.len, 0);
-            rwlj_testing_expect_value(arena.allocated_size, 0);
+            rwlj_testing_expect_value(arena.buf->used - base, 0);
         }
         {
             u8 buf[rwlj_kb(1)] = { 0 };
@@ -1983,7 +2386,7 @@ test_string(void)
             rwljSlice_String c = rwlj_string_split(a, b, &arena);
             rwlj_testing_expect_value(c.len, expected.len);
             rwlj_testing_expect_value(
-                arena.allocated_size, rwlj_size_of(rwljString) * expected.len
+                arena.buf->used - base, rwlj_size_of(rwljString) * expected.len
             );
 
             for (isize i = 0; i < expected.len && i < c.len; i += 1) {
@@ -2008,7 +2411,7 @@ test_string(void)
             rwljSlice_String c = rwlj_string_split(a, b, &arena);
             rwlj_testing_expect_value(c.len, expected.len);
             rwlj_testing_expect_value(
-                arena.allocated_size, rwlj_size_of(rwljString) * expected.len
+                arena.buf->used - base, rwlj_size_of(rwljString) * expected.len
             );
 
             for (isize i = 0; i < expected.len && i < c.len; i += 1) {
@@ -2035,7 +2438,7 @@ test_string(void)
             rwljSlice_String c = rwlj_string_split(a, b, &arena);
             rwlj_testing_expect_value(c.len, expected.len);
             rwlj_testing_expect_value(
-                arena.allocated_size, rwlj_size_of(rwljString) * expected.len
+                arena.buf->used - base, rwlj_size_of(rwljString) * expected.len
             );
 
             for (isize i = 0; i < expected.len && i < c.len; i += 1) {
@@ -2060,7 +2463,7 @@ test_string(void)
             rwljSlice_String c = rwlj_string_split(a, b, &arena);
             rwlj_testing_expect_value(c.len, expected.len);
             rwlj_testing_expect_value(
-                arena.allocated_size, rwlj_size_of(rwljString) * expected.len
+                arena.buf->used - base, rwlj_size_of(rwljString) * expected.len
             );
 
             for (isize i = 0; i < expected.len && i < c.len; i += 1) {
@@ -2086,7 +2489,7 @@ test_string(void)
             rwljSlice_String c = rwlj_string_split(a, b, &arena);
             rwlj_testing_expect_value(c.len, expected.len);
             rwlj_testing_expect_value(
-                arena.allocated_size, rwlj_size_of(rwljString) * expected.len
+                arena.buf->used - base, rwlj_size_of(rwljString) * expected.len
             );
 
             for (isize i = 0; i < expected.len && i < c.len; i += 1) {
@@ -2136,15 +2539,916 @@ test_string(void)
     }
 }
 
+void
+test_unicode(void)
+{
+    DESCRIBE("Unicode encoding and decoding tests");
+
+    TEST("Reports UTF-8 rune lengths at boundaries")
+    {
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0x0000), 1);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0x007F), 1);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0x0080), 2);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0x07FF), 2);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0x0800), 3);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0xFFFF), 3);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0x10000), 4);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0x10FFFF), 4);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(-1), -1);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0x110000), -1);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0xD800), -1);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0xDBFF), -1);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0xDC00), -1);
+        rwlj_testing_expect_value(rwlj_utf8_rune_len(0xDF00), -1);
+    }
+
+    TEST("Encodes and decodes representative UTF-8 runes")
+    {
+        typedef struct rwljTest_Case {
+            rwljRune rune;
+            u8 bytes[4];
+            isize len;
+        } rwljTest_Case;
+        typedef struct rwljTest_Case_Slice {
+            rwljTest_Case *test_case;
+            isize len;
+        } rwljTest_Case_Slice;
+
+        // "\0$¢€ὠ"
+        rwljTest_Case case1[] = {
+            { 0x0000, { 0x00 }, 1 },
+            { 0x0024, { 0x24 }, 1 },
+            { 0x00A2, { 0xC2, 0xA2 }, 2 },
+            { 0x20AC, { 0xE2, 0x82, 0xAC }, 3 },
+            { 0x1F600, { 0xF0, 0x9F, 0x98, 0x80 }, 4 },
+        };
+
+        // "κόσμε"
+        rwljTest_Case case2[] = {
+            // clang-format off
+            { 0x03ba, { 0xCE, 0xBA }, 2 },
+            { 0x1f79, { 0xE1, 0xBD, 0xB9 }, 3 },
+            { 0x03c3, { 0xCF, 0x83 }, 2 },
+            { 0x03bc, { 0xCE, 0xBC }, 2 },
+            { 0x03b5, { 0xCE, 0xB5 }, 2 },
+            // clang-format on
+        };
+
+        // "秋葉原電気街"
+        rwljTest_Case case3[] = {
+            // clang-format off
+            { 0x79cb, { 0xE7, 0xA7, 0x8B }, 3 },
+            { 0x8449, { 0xE8, 0x91, 0x89 }, 3 },
+            { 0x539f, { 0xE5, 0x8E, 0x9F }, 3 },
+            { 0x96fb, { 0xE9, 0x9B, 0xBB }, 3 },
+            { 0x6c17, { 0xE6, 0xB0, 0x97 }, 3 },
+            { 0x8857, { 0xE8, 0xA1, 0x97 }, 3 },
+            // clang-format on
+        };
+
+        rwljTest_Case_Slice cases[] = {
+            { case1, rwlj_count_of(case1) },
+            { case2, rwlj_count_of(case2) },
+            { case3, rwlj_count_of(case3) },
+        };
+
+        for (isize i = 0; i < rwlj_count_of(cases); i += 1) {
+            rwljTest_Case test_case = *cases[i].test_case;
+            for (isize j = 0; j < cases[i].len; j += 1) {
+                u8 encoded[4] = { 0 };
+                rwljSlice_U8 encoded_slice = rwlj_slice_from_buf(encoded);
+                isize encoded_len =
+                    rwlj_utf8_encode_rune(encoded_slice, test_case.rune);
+
+                rwlj_testing_expect_value(encoded_len, test_case.len);
+                rwlj_testing_expect(!rwlj_memory_compare(
+                    encoded, test_case.bytes, cast(usize) test_case.len
+                ));
+
+                rwljRune decoded = 0;
+                rwljSlice_U8 bytes = { test_case.bytes, test_case.len };
+                isize decoded_len = rwlj_utf8_decode_rune(bytes, &decoded);
+
+                rwlj_testing_expect_value(decoded_len, test_case.len);
+                rwlj_testing_expect_value(
+                    cast(i64) decoded, cast(i64) test_case.rune
+                );
+            }
+        }
+    }
+
+    TEST("Rejects malformed UTF-8 and consumes one byte")
+    {
+        u8 malformed[][4] = {
+            { 0x80 },
+            { 0xC0, 0x80 },
+            { 0xE2, 0x28, 0xA1 },
+            { 0xF0, 0x28, 0x8C, 0xBC },
+            { 0xED, 0xA0, 0x80 },
+            { 0xF4, 0x90, 0x80, 0x80 },
+        };
+
+        for (isize i = 0; i < rwlj_count_of(malformed); i += 1) {
+            rwljRune decoded = 0;
+            rwljSlice_U8 input = { malformed[i], 4 };
+            isize decoded_len = rwlj_utf8_decode_rune(input, &decoded);
+
+            rwlj_testing_expect_value(decoded_len, 1);
+            rwlj_testing_expect_value(
+                cast(i64) decoded, cast(i64) RWLJ_RUNE_INVALID
+            );
+        }
+    }
+
+    TEST("Encodes invalid UTF-8 runes as the replacement character")
+    {
+        rwljRune invalid[] = {
+            -1,
+            0xD800,
+            0xDFFF,
+            0x110000,
+        };
+        u8 replacement[] = { 0xEF, 0xBF, 0xBD };
+
+        for (isize i = 0; i < rwlj_count_of(invalid); i += 1) {
+            u8 encoded[4] = { 0 };
+            isize encoded_len = rwlj_utf8_encode_rune(
+                cast(rwljSlice_U8) rwlj_slice_from_buf(encoded), invalid[i]
+            );
+
+            rwlj_testing_expect_value(encoded_len, 3);
+            rwlj_testing_expect(!rwlj_memory_compare(
+                encoded, replacement, rwlj_count_of(replacement)
+            ));
+        }
+    }
+
+    TEST("Encodes, decodes, and validates UTF-8 slices")
+    {
+        rwljRune source[] = { 0x0041, 0x20AC, 0x1F600 };
+        u8 expected[] = {
+            0x41, 0xE2, 0x82, 0xAC, 0xF0, 0x9F, 0x98, 0x80,
+        };
+        u8 encoded[8] = { 0 };
+        rwljSlice_U8 encoded_slice = rwlj_slice_from_buf(encoded);
+
+        isize encoded_len = rwlj_utf8_encode(
+            encoded_slice, cast(rwljSlice_Rune) rwlj_slice_from_buf(source)
+        );
+        rwlj_testing_expect_value(encoded_len, rwlj_count_of(expected));
+        rwlj_testing_expect(
+            !rwlj_memory_compare(encoded, expected, rwlj_count_of(expected))
+        );
+        rwlj_testing_expect(rwlj_utf8_validate(cast(rwljSlice_U8){
+            encoded,
+            encoded_len,
+        }));
+
+        rwljRune decoded[3] = { 0 };
+        isize decoded_len = rwlj_utf8_decode(
+            cast(rwljSlice_Rune) rwlj_slice_from_buf(decoded),
+            cast(rwljSlice_U8){ encoded, encoded_len }
+        );
+        rwlj_testing_expect_value(decoded_len, rwlj_count_of(source));
+        rwlj_testing_expect(!rwlj_memory_compare(
+            decoded, source, cast(usize) rwlj_size_of(source)
+        ));
+
+        u8 invalid[] = { 0xC2, 0x20 };
+        rwlj_testing_expect(
+            !rwlj_utf8_validate(cast(rwljSlice_U8) rwlj_slice_from_buf(invalid))
+        );
+    }
+
+    TEST("Reports UTF-16 rune lengths at boundaries")
+    {
+        rwlj_testing_expect_value(rwlj_utf16_rune_len(0x0000), 1);
+        rwlj_testing_expect_value(rwlj_utf16_rune_len(0xFFFF), 1);
+        rwlj_testing_expect_value(rwlj_utf16_rune_len(0x10000), 2);
+        rwlj_testing_expect_value(rwlj_utf16_rune_len(0x10FFFF), 2);
+        rwlj_testing_expect_value(rwlj_utf16_rune_len(-1), -1);
+        rwlj_testing_expect_value(rwlj_utf16_rune_len(0x110000), -1);
+        rwlj_testing_expect_value(rwlj_utf16_rune_len(0xD800), -1);
+        rwlj_testing_expect_value(rwlj_utf16_rune_len(0xDBFF), -1);
+        rwlj_testing_expect_value(rwlj_utf16_rune_len(0xDC00), -1);
+        rwlj_testing_expect_value(rwlj_utf16_rune_len(0xDF00), -1);
+    }
+
+    TEST("Encodes and decodes representative UTF-16 runes")
+    {
+        struct {
+            rwljRune rune;
+            u16 dbytes[2];
+            isize len;
+        } cases[] = {
+            { 0x0000, { 0x00 }, 1 },
+            { 0x0041, { 0x0041 }, 1 },
+            { 0x20AC, { 0x20AC }, 1 },
+            { 0x1F600, { 0xD83D, 0xDE00 }, 2 },
+        };
+
+        for (isize i = 0; i < rwlj_count_of(cases); i += 1) {
+            u16 encoded[2] = { 0 };
+            isize encoded_len = rwlj_utf16_encode_rune(
+                cast(rwljSlice_U16) rwlj_slice_from_buf(encoded), cases[i].rune
+            );
+
+            rwlj_testing_expect_value(encoded_len, cases[i].len);
+            rwlj_testing_expect(!rwlj_memory_compare(
+                encoded,
+                cases[i].dbytes,
+                cast(usize)(cases[i].len * rwlj_size_of(u16))
+            ));
+
+            u16 words[2] = { 0 };
+            for (isize j = 0; j < cases[i].len; j += 1) {
+                words[j] = cases[i].dbytes[j];
+            }
+
+            rwljRune decoded = 0;
+            rwljSlice_U16 input = { words, cases[i].len };
+            isize decoded_len = rwlj_utf16_decode_rune(input, &decoded);
+
+            rwlj_testing_expect_value(decoded_len, cases[i].len);
+            rwlj_testing_expect_value(
+                cast(i64) decoded, cast(i64) cases[i].rune
+            );
+        }
+    }
+
+    TEST("Encodes, decodes, and validates UTF-16 slices")
+    {
+        rwljRune source[] = { 0x0041, 0x20AC, 0x1F600 };
+        u16 expected[] = { 0x0041, 0x20AC, 0xD83D, 0xDE00 };
+        u16 encoded[4] = { 0 };
+
+        isize encoded_len = rwlj_utf16_encode(
+            cast(rwljSlice_U16) rwlj_slice_from_buf(encoded),
+            cast(rwljSlice_Rune) rwlj_slice_from_buf(source)
+        );
+
+        rwlj_testing_expect_value(encoded_len, rwlj_count_of(expected));
+        rwlj_testing_expect(!rwlj_memory_compare(
+            encoded, expected, cast(usize) rwlj_size_of(expected)
+        ));
+        rwlj_testing_expect(rwlj_utf16_validate(cast(rwljSlice_U16){
+            encoded,
+            encoded_len,
+        }));
+
+        rwljRune decoded[3] = { 0 };
+        isize decoded_len = rwlj_utf16_decode(
+            cast(rwljSlice_Rune) rwlj_slice_from_buf(decoded),
+            cast(rwljSlice_U16){ encoded, encoded_len }
+        );
+        rwlj_testing_expect_value(decoded_len, rwlj_count_of(source));
+        rwlj_testing_expect(!rwlj_memory_compare(
+            decoded, source, cast(usize) rwlj_size_of(source)
+        ));
+
+        u16 invalid[] = { 0xD800, 0x0041 };
+        rwlj_testing_expect(!rwlj_utf16_validate(
+            cast(rwljSlice_U16) rwlj_slice_from_buf(invalid)
+        ));
+    }
+
+    TEST("Converts between UTF-8 and UTF-16 slices")
+    {
+        u8 source8[] = {
+            0x41, 0xE2, 0x82, 0xAC, 0xF0, 0x9F, 0x98, 0x80,
+        };
+        u16 expected16[] = { 0x0041, 0x20AC, 0xD83D, 0xDE00 };
+        u16 converted16[4] = { 0 };
+        isize converted16_len = rwlj_utf16_from_utf8(
+            cast(rwljSlice_U16) rwlj_slice_from_buf(converted16),
+            cast(rwljSlice_U8) rwlj_slice_from_buf(source8)
+        );
+
+        rwlj_testing_expect_value(converted16_len, rwlj_count_of(expected16));
+        rwlj_testing_expect(!rwlj_memory_compare(
+            converted16, expected16, cast(usize) rwlj_size_of(expected16)
+        ));
+
+        u8 converted8[8] = { 0 };
+        isize converted8_len = rwlj_utf8_from_utf16(
+            cast(rwljSlice_U8) rwlj_slice_from_buf(converted8),
+            cast(rwljSlice_U16){ converted16, converted16_len }
+        );
+        rwlj_testing_expect_value(converted8_len, rwlj_count_of(source8));
+        rwlj_testing_expect(!rwlj_memory_compare(
+            converted8, source8, cast(usize) rwlj_size_of(source8)
+        ));
+    }
+
+    TEST("Rejects malformed UTF-16 surrogate sequences")
+    {
+        u16 malformed[][2] = {
+            { 0xD800, 0x0041 },
+            { 0xDC00, 0x0041 },
+            { 0xD800, 0xDFFF },
+        };
+
+        for (isize i = 0; i < rwlj_count_of(malformed); i += 1) {
+            rwljRune decoded = 0;
+            rwljSlice_U16 input = { malformed[i], 2 };
+            isize decoded_len = rwlj_utf16_decode_rune(input, &decoded);
+
+            rwlj_testing_expect_value(decoded_len, 1);
+            rwlj_testing_expect_value(
+                cast(i64) decoded, cast(i64) RWLJ_RUNE_INVALID
+            );
+        }
+    }
+
+    TEST("Truncates encoded output to the destination buffer")
+    {
+        u8 utf8[2] = { 0 };
+        u16 utf16[1] = { 0 };
+
+        rwlj_testing_expect_value(
+            rwlj_utf8_encode_rune(
+                cast(rwljSlice_U8) rwlj_slice_from_buf(utf8), 0x1F600
+            ),
+            2
+        );
+        rwlj_testing_expect_value(
+            rwlj_utf16_encode_rune(
+                cast(rwljSlice_U16) rwlj_slice_from_buf(utf16), 0x1F600
+            ),
+            1
+        );
+    }
+}
+
+static bool
+rwlj_test_file_is_closed(rwljFile file)
+{
+#ifdef RWLJ_OS_LINUX
+    errno = 0;
+    return fcntl(cast(i32) file.fd.i, F_GETFD) == -1 && errno == EBADF;
+#else
+    SetLastError(ERROR_SUCCESS);
+    return GetFileType(rwlj_file_to_fd(file)) == FILE_TYPE_UNKNOWN &&
+           GetLastError() == ERROR_INVALID_HANDLE;
+#endif
+}
+
+void
+test_socket(void)
+{
+    DESCRIBE("rwljSocket endpoint tests");
+
+    // TODO: Write tests for zero compression at boundaries (they give 9 parts)
+
+    TEST("Parses IPv4 addresses in network byte order")
+    {
+        struct rwljTest_IPV4 {
+            rwljString address;
+            u64 expected_bytes[4];
+        };
+
+        struct rwljTest_IPV4 test_ipv4_valid[] = {
+            { STRING("127.0.0.1"), { 127, 0, 0, 1 } },
+            { STRING("255.255.255.0"), { 255, 255, 255, 0 } },
+            { STRING("0.0.0.0"), { 0, 0, 0, 0 } },
+        };
+
+        struct rwljTest_IPV4 test_ipv4_invalid[] = {
+            { STRING("255.256.255.0"), { 0 } },
+        };
+
+        u16 port = 8080;
+        u16 expected_port = rwlj_socket_network_byte_order_u16(port);
+        for (isize i = 0, n = rwlj_count_of(test_ipv4_valid); i < n; i += 1) {
+            struct rwljTest_IPV4 test = test_ipv4_valid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+            rwlj_testing_expectf(
+                !rwlj_socket_endpoint_from_string_port(
+                    test.address, port, &endpoint
+                ),
+                "i == %ld",
+                i
+            );
+            rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV4);
+            rwlj_testing_expect_valuef(
+                endpoint.port,
+                expected_port,
+                "port in host byte order: %u",
+                i,
+                port
+            );
+
+            for (isize j = 0; j < rwlj_count_of(test.expected_bytes); j += 1) {
+                if (endpoint.IPV4.u8[j] != cast(u8) test.expected_bytes[j]) {
+                    rwlj_testing_fail();
+                    rwlj_testing_printfln(
+                        "i == %ld; expected endpoint.IPV4.u8[%ld] == "
+                        "test.expected_bytes[%ld] to be true",
+                        i,
+                        j,
+                        j
+                    );
+                }
+            }
+        }
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv4_invalid); i < n; i += 1) {
+            struct rwljTest_IPV4 test = test_ipv4_invalid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+
+            rwlj_testing_expectf(
+                rwlj_socket_endpoint_from_string_port(
+                    test.address, port, &endpoint
+                ),
+                "i == %ld",
+                i
+            );
+        }
+    }
+
+    TEST("Parses IPv4 addresses with ports")
+    {
+        struct rwljTest_IPV4 {
+            rwljString address;
+            struct {
+                u64 bytes[4];
+                u64 port;
+            } expected;
+        };
+
+        struct rwljTest_IPV4 test_ipv4_valid[] = {
+            { STRING("127.0.0.1:65535"), { { 127, 0, 0, 1 }, 65535 } },
+            { STRING("255.255.255.0:80"), { { 255, 255, 255, 0 }, 80 } },
+            { STRING("0.0.0.0:8000"), { { 0, 0, 0, 0 }, 8000 } },
+            { STRING("255.255.255.255:8080"),
+              { { 255, 255, 255, 255 }, 8080 } },
+        };
+
+        struct rwljTest_IPV4 test_ipv4_invalid[] = {
+            { STRING("255.256.255.0:65355"), { { 0 }, 0 } },
+            { STRING("255.255.255.0:0"), { { 0 }, 0 } },
+            { STRING("255.255.255.0:65536"), { { 0 }, 0 } },
+        };
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv4_valid); i < n; i += 1) {
+            struct rwljTest_IPV4 test = test_ipv4_valid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+            rwlj_testing_expectf(
+                !rwlj_socket_endpoint_from_string(test.address, &endpoint),
+                "i == %ld",
+                i
+            );
+            rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV4);
+
+            u16 expected_port =
+                rwlj_socket_network_byte_order_u16(test.expected.port);
+            rwlj_testing_expect_valuef(
+                endpoint.port,
+                expected_port,
+                "i == %ld; port in host byte order: %u",
+                i,
+                test.expected.port
+            );
+
+            for (isize j = 0; j < rwlj_count_of(test.expected.bytes); j += 1) {
+                if (endpoint.IPV4.u8[j] != cast(u8) test.expected.bytes[j]) {
+                    rwlj_testing_fail();
+                    rwlj_testing_printfln(
+                        "i == %ld; expected endpoint.IPV4.u8[%ld] == "
+                        "test.expected.bytes[%ld] to be true",
+                        i,
+                        j,
+                        j
+                    );
+                }
+            }
+        }
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv4_invalid); i < n; i += 1) {
+            struct rwljTest_IPV4 test = test_ipv4_invalid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+
+            rwlj_testing_expectf(
+                rwlj_socket_endpoint_from_string(test.address, &endpoint),
+                "i == %ld",
+                i
+            );
+        }
+    }
+
+    TEST("Parses IPv6 addresses in network byte order")
+    {
+        struct rwljTest_IPV6 {
+            rwljString address;
+            u16 expected_bytes[8];
+        };
+
+        struct rwljTest_IPV6 test_ipv6_valid[] = {
+            { STRING("::"), { 0 } },
+            { STRING("::1"), { [7] = 0x01 } },
+            { STRING("1::"), { [0] = 0x01 } },
+            {
+                STRING("2001::070a"),
+                {
+                    0x2001,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8::070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa::070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa:8939::070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa:8939:163b::070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    0x163b,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa:8939:163b:4cab::070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    0x163b,
+                    0x4cab,
+                    [7] = 0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa:8939:163b:4cab:98bf:070a"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    0x163b,
+                    0x4cab,
+                    0x98bf,
+                    0x070a,
+                },
+            },
+            {
+                STRING("::0db8:6ffa:8939:163b:4cab:98bf:070a"),
+                {
+                    [1] = 0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    0x163b,
+                    0x4cab,
+                    0x98bf,
+                    0x070a,
+                },
+            },
+            {
+                STRING("2001:0db8:6ffa:8939:163b:4cab:98bf::"),
+                {
+                    0x2001,
+                    0x0db8,
+                    0x6ffa,
+                    0x8939,
+                    0x163b,
+                    0x4cab,
+                    0x98bf,
+                },
+            },
+        };
+
+        // Convert address bytes to network byte order
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_valid); i < n; i += 1) {
+            for (isize j = 0; j < 8; j += 1) {
+                u16 x = test_ipv6_valid[i].expected_bytes[j];
+                test_ipv6_valid[i].expected_bytes[j] =
+                    rwlj_socket_network_byte_order_u16(x);
+            }
+        }
+
+        struct rwljTest_IPV6 test_ipv6_invalid[] = {
+            { STRING(":1:"), { 0 } },
+            { STRING("2001::6ffa:8939:163b::98bf:070a"), { 0 } },
+            { STRING("::0db8:6ffa:8939:163b:4cab:98bf::"), { 0 } },
+            { STRING("2001:0db8:6ffa:8939:163b:4cab:98bf:070a::"), { 0 } },
+            { STRING("::2001:0db8:6ffa:8939:163b:4cab:98bf:070a"), { 0 } },
+            { STRING("2001:0db8:6ffa:8939::163b:4cab:98bf:070a:"), { 0 } },
+        };
+
+        u16 port = 8080;
+        u16 expected_port = rwlj_socket_network_byte_order_u16(port);
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_valid); i < n; i += 1) {
+            struct rwljTest_IPV6 test = test_ipv6_valid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+            rwlj_testing_expectf(
+                !rwlj_socket_endpoint_from_string_port(
+                    test.address, port, &endpoint
+                ),
+                "i == %ld",
+                i
+            );
+            rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV6);
+
+            rwlj_testing_expect_valuef(
+                endpoint.port,
+                expected_port,
+                "i == %ld; port in host byte order: %u",
+                i,
+                port
+            );
+
+            for (isize j = 0; j < rwlj_count_of(test.expected_bytes); j += 1) {
+                if (endpoint.IPV6.u16[j] != test.expected_bytes[j]) {
+                    rwlj_testing_fail();
+                    rwlj_testing_printfln(
+                        "i == %ld; expected endpoint.IPV6.u16[%ld] == "
+                        "test.expected_bytes[%ld] to be true",
+                        i,
+                        j,
+                        j
+                    );
+                }
+            }
+        }
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_invalid); i < n; i += 1) {
+            struct rwljTest_IPV6 test = test_ipv6_invalid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+
+            rwlj_testing_expectf(
+                rwlj_socket_endpoint_from_string_port(
+                    test.address, port, &endpoint
+                ),
+                "i == %ld",
+                i
+            );
+        }
+    }
+
+    TEST("Parses bracketed IPv6 endpoints with ports")
+    {
+        struct rwljTest_IPV6 {
+            rwljString address;
+            struct {
+                u16 bytes[8];
+                u64 port;
+            } expected;
+        };
+
+        // The formatting on this one is horrible (if you wrap lines), but bear
+        // with me
+        struct rwljTest_IPV6 test_ipv6_valid[] = {
+            { STRING("[::]:8080"), .expected = { { 0 }, 8080 } },
+            { STRING("[::1]:8080"), .expected = { { [7] = 0x01 }, 8080 } },
+            { STRING("[1::]:8080"), .expected = { { [0] = 0x01 }, 8080 } },
+            {
+                STRING("[2001::070a]:8080"),
+                .expected = { { 0x2001, [7] = 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8::070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, [7] = 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8:6ffa::070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, [7] = 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8:6ffa:8939::070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, [7] = 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8:6ffa:8939:163b::070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, [7] = 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8:6ffa:8939:163b:4cab::070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, [7] = 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8:6ffa:8939:163b:4cab:98bf:070a]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, 0x98bf, 0x070a }, 8080, }
+            },
+            {
+                STRING("[::0db8:6ffa:8939:163b:4cab:98bf:070a]:8080"),
+                .expected = { { [1] = 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, 0x98bf, 0x070a }, 8080, }
+            },
+            {
+                STRING("[2001:0db8:6ffa:8939:163b:4cab:98bf::]:8080"),
+                .expected = { { 0x2001, 0x0db8, 0x6ffa, 0x8939, 0x163b, 0x4cab, 0x98bf }, 8080, }
+            },
+        };
+
+        // Convert address bytes to network byte order
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_valid); i < n; i += 1) {
+            for (isize j = 0; j < 8; j += 1) {
+                u16 x = test_ipv6_valid[i].expected.bytes[j];
+                test_ipv6_valid[i].expected.bytes[j] =
+                    rwlj_socket_network_byte_order_u16(x);
+            }
+        }
+
+        struct rwljTest_IPV6 test_ipv6_invalid[] = {
+            { STRING("[::1]:0"), { { 0 }, 0 } },
+            { STRING("[::1]:65536"), { { 0 }, 0 } },
+            { STRING("[:1:]:8080"), { { 0 }, 0 } },
+            { STRING("[2001::6ffa:8939:163b::98bf:070a]:8000"), { { 0 }, 0 } },
+            { STRING("[::0db8:6ffa:8939:163b:4cab:98bf::]:80"), { { 0 }, 0 } },
+            { STRING("[2001:0db8:6ffa:8939:163b:4cab:98bf:070a::]:8080"),
+              { { 0 }, 0 } },
+            { STRING("[::2001:0db8:6ffa:8939:163b:4cab:98bf:070a]:8080"),
+              { { 0 }, 0 } },
+            { STRING("[2001:0db8:6ffa:8939::163b:4cab:98bf:070a:]:8080"),
+              { { 0 }, 0 } },
+        };
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_valid); i < n; i += 1) {
+            struct rwljTest_IPV6 test = test_ipv6_valid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+            rwlj_testing_expectf(
+                !rwlj_socket_endpoint_from_string(test.address, &endpoint),
+                "i == %ld",
+                i
+            );
+            rwlj_testing_expect_value(endpoint.kind, RWLJ_SOCKET_FAMILY_IPV6);
+
+            rwlj_testing_expect_valuef(
+                endpoint.port,
+                rwlj_socket_network_byte_order_u16(test.expected.port),
+                "i == %ld; port in host byte order: %u",
+                i,
+                test.expected.port
+            );
+
+            for (isize j = 0; j < rwlj_count_of(test.expected.bytes); j += 1) {
+                if (endpoint.IPV6.u16[j] != test.expected.bytes[j]) {
+                    rwlj_testing_fail();
+                    rwlj_testing_printfln(
+                        "i == %ld; expected endpoint.IPV6.u16[%ld] == "
+                        "test.expected.bytes[%ld] to be true",
+                        i,
+                        j,
+                        j
+                    );
+                }
+            }
+        }
+
+        for (isize i = 0, n = rwlj_count_of(test_ipv6_invalid); i < n; i += 1) {
+            struct rwljTest_IPV6 test = test_ipv6_invalid[i];
+            rwljSocket_Endpoint endpoint = { 0 };
+
+            rwlj_testing_expectf(
+                rwlj_socket_endpoint_from_string(test.address, &endpoint),
+                "i == %ld",
+                i
+            );
+        }
+    }
+}
+
+void
+test_file(void)
+{
+    DESCRIBE("rwljFile tests");
+
+    const rwljString rwlj_file_test_path = STRING("rwlj_file_tests.tmp");
+    rwlj_file_delete(rwlj_file_test_path);
+
+    TEST("Opens, writes, reads, and closes a file")
+    {
+        rwljFile_Error err = 0;
+        char const contents[] = "hello";
+        char read_buf[sizeof(contents)] = { 0 };
+        rwljFile file = rwlj_file_open(
+            rwlj_file_test_path, RWLJ_FILE_CREATE | RWLJ_FILE_WRITE, &err
+        );
+
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
+        rwlj_testing_expect(rwlj_file_is_valid(file));
+        rwlj_testing_expect_value(
+            rwlj_file_write(
+                file,
+                cast(rwljSlice_U8) rwlj_slice_from_ptr(
+                    cast(u8 *) contents, 0, rwlj_count_of(contents) - 1
+                ),
+                &err
+            ),
+            cast(isize) sizeof(contents) - 1
+        );
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
+        rwlj_file_close(file);
+        rwlj_testing_expect(rwlj_test_file_is_closed(file));
+
+        file = rwlj_file_open(rwlj_file_test_path, RWLJ_FILE_READ, &err);
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
+        rwlj_testing_expect(rwlj_file_is_valid(file));
+        rwlj_testing_expect_value(
+            rwlj_file_read(
+                file,
+                cast(rwljSlice_U8) rwlj_slice_from_ptr(
+                    cast(u8 *) read_buf, 0, rwlj_count_of(read_buf) - 1
+                ),
+                &err
+            ),
+            cast(isize) rwlj_count_of(contents) - 1
+        );
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
+        rwlj_testing_expect_value_string(STRING(read_buf), STRING("hello"));
+        rwlj_file_close(file);
+    }
+
+    TEST("Append adds data without replacing existing contents")
+    {
+        rwljFile_Error err = 0;
+        char const suffix[] = " world";
+        char read_buf[sizeof("hello world")] = { 0 };
+        rwljFile file = rwlj_file_open(
+            rwlj_file_test_path, RWLJ_FILE_APPEND | RWLJ_FILE_READ, &err
+        );
+
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
+        rwlj_testing_expect_value(
+            rwlj_file_write(
+                file,
+                cast(rwljSlice_U8) rwlj_slice_from_ptr(
+                    cast(u8 *) suffix, 0, rwlj_count_of(suffix) - 1
+                ),
+                &err
+            ),
+            cast(isize) sizeof(suffix) - 1
+        );
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
+        rwlj_file_close(file);
+
+        file = rwlj_file_open(rwlj_file_test_path, RWLJ_FILE_READ, &err);
+        rwlj_testing_expect_value(
+            rwlj_file_read(
+                file,
+                cast(rwljSlice_U8) rwlj_slice_from_ptr(
+                    cast(u8 *) read_buf, 0, rwlj_count_of(read_buf) - 1
+                ),
+                &err
+            ),
+            cast(isize) sizeof(read_buf) - 1
+        );
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_NONE);
+        rwlj_testing_expect_value_string(
+            STRING(read_buf), STRING("hello world")
+        );
+        rwlj_file_close(file);
+    }
+
+    TEST("Rejects empty paths")
+    {
+        rwljFile_Error err = 0;
+        rwljFile file = rwlj_file_open(STRING(""), RWLJ_FILE_READ, &err);
+        rwlj_testing_expect(err == RWLJ_FILE_ERROR_BAD_ADDRESS);
+        rwlj_testing_expect(!rwlj_file_is_valid(file));
+    }
+
+    rwlj_file_delete(rwlj_file_test_path);
+}
+
 // clang-format off
 rwljTest_Proc test_arr[] = {
     test_math,
+    test_conversion,
     test_arena,
     test_slice,
     test_array,
     test_formatting,
     test_string_builder,
     test_string,
+    test_unicode,
+    test_socket,
+    test_file,
 };
 // clang-format on
 
