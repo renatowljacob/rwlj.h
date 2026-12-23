@@ -786,23 +786,21 @@ bool __rwlj_array_resize(rwljArray_I64 *array, isize new_capacity);
 // TODO: Make a hashmap
 
 /*
- *  Algorithms
+ *  Sorting
  */
 
-#define RWLJ_COMPARE_PROC(proc) isize proc(void *a, void *b)
+#define RWLJ_COMPARE_PROC(proc) b32 proc(void const *a, void const *b)
 typedef RWLJ_COMPARE_PROC(rwljCompare_Proc);
 
-inline bsize rwlj_sort_compare_isize(void *a, void *b);
-inline bsize rwlj_sort_compare_usize(void *a, void *b);
 void rwlj_sort(void *data, isize len, isize elem_size, rwljCompare_Proc proc);
-void
-rwlj_smooth_sort(void *data, isize len, isize elem_size, rwljCompare_Proc proc);
 void rwlj_insertion_sort(
     void *data,
     isize len,
     isize elem_size,
     rwljCompare_Proc proc
 );
+void
+rwlj_quick_sort(void *data, isize len, isize elem_size, rwljCompare_Proc proc);
 
 /*
  *  String Type
@@ -1593,86 +1591,23 @@ rwlj_classify(f64 f)
 }
 
 /*
- *  Algorithms
+ *  Sorting
  */
 
-inline RWLJ_COMPARE_PROC(rwlj_sort_compare_isize)
+// TODO: Port some sorting algorithm later (libc ones suck)
+
+void
+rwlj_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
 {
-    return *cast(isize *) a - *cast(isize *) b;
+    if (data == NULL || len <= 1 || size == 0 || proc == NULL) {
+        return;
+    }
+    if (len <= 8) {
+        return rwlj_insertion_sort(data, len, size, proc);
+    }
+
+    return rwlj_quick_sort(data, len, size, proc);
 }
-
-inline RWLJ_COMPARE_PROC(rwlj_sort_compare_usize)
-{
-    return cast(isize)(*cast(usize *) a - *cast(usize *) b);
-}
-
-// TODO: Finish sorting functions
-
-// void
-// rwlj_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
-// {
-//     if (data == NULL || len <= 1 || size == 0 || proc == NULL) {
-//         return;
-//     }
-//     if (len <= 8) {
-//         return rwlj_insertion_sort(data, len, size, proc);
-//     }
-//
-//     return rwlj_smooth_sort(data, len, size, proc);
-// }
-//
-// #define RWLJ_TREES_LEN RWLJ_WORD_SIZE * 12
-//
-// void
-// __rwlj_leonardo_heap_rectify(
-//     void *data,
-//     isize len,
-//     rwljSlice_Isize shape,
-//     rwljCompare_Proc proc
-// )
-// {
-// }
-//
-// void
-// __rwlj_leonardo_heap_remove(
-//     void *data,
-//     isize len,
-//     rwljSlice_Isize shape,
-//     rwljCompare_Proc proc
-// )
-// {
-// }
-//
-// void
-// __rwlj_leonardo_heap_add(
-//     void *data,
-//     isize len,
-//     rwljSlice_Isize shape,
-//     rwljCompare_Proc proc
-// )
-// {
-// }
-//
-// void
-// rwlj_smooth_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
-// {
-//     if (data == NULL || len <= 1 || size == 0 || proc == NULL) {
-//         return;
-//     }
-//
-//     u8 *buf = data;
-//
-//     usize trees_buf[RWLJ_TREES_LEN];
-//     rwljSlice_Usize trees = { trees_buf, rwlj_count_of(trees_buf) };
-//
-//     // Heap add
-//     for (isize i = 0; i < len; i += 1) {
-//     }
-//
-//     // Heap remove
-//     for (isize i = len - 1; i >= 0; i -= 1) {
-//     }
-// }
 
 void
 rwlj_insertion_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
@@ -1691,6 +1626,12 @@ rwlj_insertion_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
             rwlj_memory_swap(&buf[j], &buf[key], cast(usize) size);
         }
     }
+}
+
+void
+rwlj_quick_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
+{
+    return qsort(data, cast(usize) len, cast(usize) size, proc);
 }
 
 /*
