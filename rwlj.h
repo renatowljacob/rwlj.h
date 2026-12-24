@@ -496,7 +496,6 @@ typedef struct rwljArena {
     usize total_used;
 } rwljArena;
 
-// TODO: Tweak these values later
 #define RWLJ_DEFAULT_ARENA_STATIC_RESERVE_SIZE  rwlj_gb(1)
 #define RWLJ_DEFAULT_ARENA_STATIC_COMMIT_SIZE   rwlj_mb(2)
 #define RWLJ_DEFAULT_ARENA_GROWING_RESERVE_SIZE rwlj_mb(8)
@@ -977,9 +976,6 @@ enum rwljFile_Error {
 #endif
 };
 typedef i32 rwljFile_Error;
-
-rwljFile __rwlj_file_standard[RWLJ_FILE_STANDARD_COUNT] = { 0 };
-bool __rwlj_file_standard_is_set = false;
 
 #ifdef RWLJ_OS_LINUX
 #define rwlj_file_invalid()      { .fd.i = -1 }
@@ -2628,6 +2624,9 @@ rwlj_utf16_from_utf8(rwljSlice_U16 dst, rwljSlice_U8 src)
 /*
  *  IO
  */
+
+rwljFile __rwlj_file_standard[RWLJ_FILE_STANDARD_COUNT] = { 0 };
+bool __rwlj_file_standard_is_set = false;
 
 #ifdef RWLJ_OS_LINUX
 rwljFile *
