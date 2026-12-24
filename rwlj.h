@@ -784,6 +784,34 @@ bool __rwlj_array_resize(rwljArray_I64 *array, isize new_capacity);
 
 // TODO: Make a hashmap
 
+#define rwlj_map_concat(T, Key_T, Value_T) T##_##Key_T##_##Value_T
+#define GENERIC_MAP(Key_T, key_name, Value_T, value_name)                      \
+    typedef struct rwlj_map_concat(rwljKey_Node, key_name, value_name) {       \
+        Key_T key;                                                             \
+        Value_T value;                                                         \
+        struct rwlj_map_concat(rwljKey_Node, key_name, value_name) * next;     \
+    } rwlj_map_concat(rwljKey_Node, key_name, value_name);                     \
+                                                                               \
+    typedef struct rwlj_concat_(rwljBucket, key_name) {                        \
+        struct rwlj_map_concat(rwljKey_Node, key_name, value_name) * first;    \
+        struct rwlj_map_concat(rwljKey_Node, key_name, value_name) * last;     \
+    } rwlj_concat_(rwljBucket, key_name);                                      \
+                                                                               \
+    GENERIC_ARRAY(                                                             \
+        rwlj_map_concat(rwljKey_Node, key_name, value_name),                   \
+        rwlj_map_concat(Key_Node, key_name, value_name)                        \
+    );                                                                         \
+                                                                               \
+    typedef struct rwlj_map_concat(rwljMap, key_name, value_name) {            \
+        u64 hash;                                                              \
+        rwlj_map_concat(                                                       \
+            rwljArray_Key_Node,                                                \
+            key_name,                                                          \
+            value_name                                                         \
+        ) backing_array;                                                       \
+        rwlj_concat_(rwljBucket, key_name) keys;                               \
+    } rwlj_map_concat(rwljMap, key_name, value_name)
+
 /*
  *  Sorting
  */
