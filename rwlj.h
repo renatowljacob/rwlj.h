@@ -534,6 +534,8 @@ void __rwlj_arena_init_aligned(
 void *rwlj_arena_alloc_aligned(rwljArena *arena, usize size, usize alignment);
 #define rwlj_arena_alloc(arena, size)                                          \
     rwlj_arena_alloc_aligned(arena, size, RWLJ_DEFAULT_ALIGNMENT)
+
+// TODO: wtf this doesnt specify sizeof(item)
 #define rwlj_arena_alloc_slice(arena, size)                                    \
     { rwlj_arena_alloc(arena, cast(usize)(size)), size }
 
@@ -612,15 +614,29 @@ GENERIC_ARRAY(void, Void);
     { &(ptr)[start], rwlj_max((end) - (start), 0) }
 #define rwlj_slice(slice, start, end)                                          \
     rwlj_slice_from_ptr((slice)->data, (start), (end))
+
 #define rwlj_slice_from_buf(buf) rwlj_slice_from_ptr(buf, 0, rwlj_count_of(buf))
+#define rwlj_slice_from_array(array, start, end)                               \
+    rwlj_slice_from_ptr(                                                       \
+        (array)->data, (start), ((end) <= (array)->len ? (end) : (array)->len) \
+    )
+
 #define rwlj_slice_from_string(string, start, end)                             \
-    cast(rwljSlice_U8)                                                         \
-        rwlj_slice_from_ptr(cast(u8 *)(string)->data, (start), (end))
+    cast(rwljSlice_U8) rwlj_slice_from_ptr(                                    \
+        cast(u8 *)(string)->data,                                              \
+        (start),                                                               \
+        ((end) <= (string)->len ? (end) : (string)->len)                       \
+    )
 #define rwlj_slice_from_string16(string, start, end)                           \
-    cast(rwljSlice_U16)                                                        \
-        rwlj_slice_from_ptr(cast(u16 *)(string)->data, (start), (end))
+    cast(rwljSlice_U16) rwlj_slice_from_ptr(                                   \
+        cast(u16 *)(string)->data,                                             \
+        (start),                                                               \
+        ((end) <= (string)->len ? (end) : (string)->len)                       \
+    )
 #define rwlj_slice_from_string_builder(sb, start, end)                         \
-    cast(rwljSlice_U8) rwlj_slice_from_ptr(cast(u8 *)(sb)->buf, (start), (end))
+    cast(rwljSlice_U8) rwlj_slice_from_ptr(                                    \
+        cast(u8 *)(sb)->buf, (start), ((end) <= (sb)->len ? (end) : (sb)->len) \
+    )
 
 #define rwlj_slice_get(slice, index)                                           \
     (index >= 0 && index < (slice)->len ? (slice)->data[index] : 0)
@@ -653,10 +669,12 @@ GENERIC_ARRAY(void, Void);
 
 #define RWLJ_GROW_FORMULA(capacity) (8 + (capacity) * 2)
 
-#define rwlj_array_init_reserve_with_kind(array, capacity_, kind_, arena_)     \
+#define rwlj_array_init_reserve_with_kind(                                     \
+    array, len_, capacity_, kind_, arena_                                      \
+)                                                                              \
     do {                                                                       \
         (array)->arena = (arena_);                                             \
-        (array)->len = 0;                                                      \
+        (array)->len = len_;                                                   \
         (array)->capacity = (capacity_);                                       \
         (array)->kind = (kind_);                                               \
         (array)->item_size = rwlj_size_of((array)->data[0]);                   \
@@ -667,12 +685,17 @@ GENERIC_ARRAY(void, Void);
 
 #define rwlj_array_init_dynamic(array, arena)                                  \
     rwlj_array_init_reserve_with_kind(                                         \
-        array, RWLJ_GROW_FORMULA(0), RWLJ_ARRAY_GROWING, arena                 \
+        array, 0, RWLJ_GROW_FORMULA(0), RWLJ_ARRAY_GROWING, arena              \
     )
 
 #define rwlj_array_init_dynamic_reserve(array, capacity, arena)                \
     rwlj_array_init_reserve_with_kind(                                         \
-        array, capacity, RWLJ_ARRAY_GROWING, arena                             \
+        array, 0, capacity, RWLJ_ARRAY_GROWING, arena                          \
+    )
+
+#define rwlj_array_init_dynamic_reserve_len(array, capacity, len, arena)       \
+    rwlj_array_init_reserve_with_kind(                                         \
+        array, len, capacity, RWLJ_ARRAY_GROWING, arena                        \
     )
 
 #define rwlj_array_init_fixed(array, fixed_array)                              \
@@ -782,35 +805,268 @@ bool __rwlj_array_resize(rwljArray_I64 *array, isize new_capacity);
 
 /* hashmaps */
 
-// TODO: Make a hashmap
+#define RWLJ_MURMUR_DEFAULT_SEED 0x9747b28c
 
-#define rwlj_map_concat(T, Key_T, Value_T) T##_##Key_T##_##Value_T
-#define GENERIC_MAP(Key_T, key_name, Value_T, value_name)                      \
-    typedef struct rwlj_map_concat(rwljKey_Node, key_name, value_name) {       \
+u64 rwlj_murmur_hash_64_seed(void const *data_, isize len, u64 seed);
+u64 rwlj_murmur_hash_64(void const *data, isize len);
+
+// I LOVE MACROS
+
+#define RWLJ_MAP_LOAD_FACTOR 0.75
+
+#define rwlj_map_concat(T, Key_Name, Value_Name) T##_##Key_Name##_##Value_Name
+#define rwlj_map_concat_value(T, Key_Name, Value_Name)                         \
+    T##_##Key_Name##_##Value_Name##_Value
+#define rwlj_map_concat_key(T, Key_Name, Value_Name)                           \
+    T##_##Key_Name##_##Value_Name##_Key
+
+#define rwlj_map_proc_concat(key_name, value_name, proc)                       \
+    rwlj_map_##key_name##_##value_name##_##proc
+
+#define GENERIC_MAP(Key_T, Key_Name, Value_T, Value_Name)                      \
+    typedef struct rwlj_map_concat(rwljEntry, Key_Name, Value_Name) {          \
+        u64 hash;                                                              \
+        isize next;                                                            \
         Key_T key;                                                             \
         Value_T value;                                                         \
-        struct rwlj_map_concat(rwljKey_Node, key_name, value_name) * next;     \
-    } rwlj_map_concat(rwljKey_Node, key_name, value_name);                     \
-                                                                               \
-    typedef struct rwlj_concat_(rwljBucket, key_name) {                        \
-        struct rwlj_map_concat(rwljKey_Node, key_name, value_name) * first;    \
-        struct rwlj_map_concat(rwljKey_Node, key_name, value_name) * last;     \
-    } rwlj_concat_(rwljBucket, key_name);                                      \
+    } rwlj_map_concat(rwljEntry, Key_Name, Value_Name);                        \
                                                                                \
     GENERIC_ARRAY(                                                             \
-        rwlj_map_concat(rwljKey_Node, key_name, value_name),                   \
-        rwlj_map_concat(Key_Node, key_name, value_name)                        \
+        rwlj_map_concat(rwljEntry, Key_Name, Value_Name),                      \
+        rwlj_map_concat(Entry, Key_Name, Value_Name)                           \
     );                                                                         \
                                                                                \
-    typedef struct rwlj_map_concat(rwljMap, key_name, value_name) {            \
-        u64 hash;                                                              \
-        rwlj_map_concat(                                                       \
-            rwljArray_Key_Node,                                                \
-            key_name,                                                          \
-            value_name                                                         \
-        ) backing_array;                                                       \
-        rwlj_concat_(rwljBucket, key_name) keys;                               \
-    } rwlj_map_concat(rwljMap, key_name, value_name)
+    typedef struct rwlj_map_concat(rwljMap, Key_Name, Value_Name) {            \
+        rwljArena *arena;                                                      \
+        isize capacity;                                                        \
+        rwljSlice_Isize hashes;                                                \
+        rwlj_map_concat(rwljArray_Entry, Key_Name, Value_Name) entries;        \
+    } rwlj_map_concat(rwljMap, Key_Name, Value_Name)
+
+bool rwlj_map_string_string_alloc(
+    rwljMap_String_String *map,
+    isize capacity,
+    rwljArena *arena
+);
+bool rwlj_map_string_string_init(rwljMap_String_String *map, rwljArena *arena);
+bool rwlj_map_string_string_grow(rwljMap_String_String *map);
+void rwlj_map_string_string_rehash(
+    rwljMap_String_String *new,
+    rwljMap_String_String *old
+);
+bool rwlj_map_string_string_is_full(rwljMap_String_String *map);
+bool rwlj_map_string_string_set(
+    rwljMap_String_String *map,
+    rwljString key,
+    rwljString value
+);
+rwljString rwlj_map_string_string_get(
+    rwljMap_String_String *map,
+    rwljString key,
+    bool *ok
+);
+
+bool
+rwlj_map_string_string_alloc(
+    rwljMap_String_String *map,
+    isize capacity,
+    rwljArena *arena
+)
+{
+    if (map == NULL || arena == NULL) {
+        return false;
+    }
+
+    usize hashes_size = cast(usize)(capacity * rwlj_size_of(isize));
+    rwljSlice_Isize hashes = { rwlj_arena_alloc(arena, hashes_size), capacity };
+    if (hashes.data == NULL) {
+        return false;
+    }
+
+    usize entries_size =
+        cast(usize)(capacity * rwlj_size_of(rwljEntry_String_String));
+    rwljSlice_Entry_String_String entries_data = {
+        rwlj_arena_alloc(arena, entries_size), capacity
+    };
+    if (entries_data.data == NULL) {
+        return false;
+    }
+
+    rwljArray_Entry_String_String entries = { 0 };
+    rwlj_array_init_fixed_from_slice(&entries, &entries_data);
+
+    // Invalid node
+    rwlj_array_append(&entries, (rwljEntry_String_String){ 0 });
+
+    map->arena = arena;
+    map->capacity = capacity;
+    map->hashes = hashes;
+    map->entries = entries;
+
+    return true;
+}
+
+bool
+rwlj_map_string_string_init(rwljMap_String_String *map, rwljArena *arena)
+{
+    if (map == NULL || arena == NULL) {
+        return false;
+    }
+
+    isize capacity = RWLJ_GROW_FORMULA(0);
+    return rwlj_map_string_string_alloc(map, capacity, arena);
+}
+
+bool
+rwlj_map_string_string_grow(rwljMap_String_String *map)
+{
+    if (map == NULL || map->arena == NULL) {
+        return false;
+    }
+
+    rwljMap_String_String old_map = *map;
+    isize capacity = RWLJ_GROW_FORMULA(map->capacity);
+    bool ok = rwlj_map_string_string_alloc(map, capacity, map->arena);
+    if (!ok) {
+        return false;
+    }
+
+    rwlj_memory_copy(
+        map->entries.data,
+        old_map.entries.data,
+        cast(usize)(old_map.entries.len * rwlj_size_of(old_map.entries.data[0]))
+    );
+
+    rwlj_map_string_string_rehash(map, &old_map);
+
+    return true;
+}
+
+void
+rwlj_map_string_string_rehash(
+    rwljMap_String_String *new,
+    rwljMap_String_String *old
+)
+{
+    if (new == NULL || old == NULL) {
+        return;
+    }
+
+    for (isize i = 0; i < old->entries.len; i += 1) {
+        rwljEntry_String_String old_entry = old->entries.data[i];
+        u64 slot = old_entry.hash % cast(u64) old->hashes.len;
+        isize idx = old->hashes.data[slot];
+        if (idx == 0) {
+            continue;
+        }
+
+        old_entry.next = 0;
+        u64 new_slot = old_entry.hash % cast(u64) new->hashes.len;
+        isize new_idx = new->hashes.data[new_slot];
+        if (new_idx == 0) {
+            new->hashes.data[new_slot] = idx;
+            rwlj_array_append(&new->entries, old_entry);
+
+            continue;
+        }
+
+        rwljEntry_String_String new_entry = new->entries.data[new_idx];
+        while (new_entry.next != 0) {
+            new_entry = new->entries.data[new_entry.next];
+        }
+        rwlj_array_append(&new->entries, old_entry);
+        new_entry.next = new->entries.len - 1;
+    }
+}
+
+bool
+rwlj_map_string_string_is_full(rwljMap_String_String *map)
+{
+    return cast(isize)(RWLJ_MAP_LOAD_FACTOR * cast(f64) map->entries.len) >=
+           map->entries.capacity;
+}
+
+bool
+rwlj_map_string_string_set(
+    rwljMap_String_String *map,
+    rwljString key,
+    rwljString value
+)
+{
+    if (map == NULL) {
+        return false;
+    }
+
+    if (rwlj_map_string_string_is_full(map)) {
+        bool ok = rwlj_map_string_string_grow(map);
+        if (!ok) {
+            return false;
+        }
+    }
+
+    u64 hash = rwlj_murmur_hash_64(key.data, key.len);
+    u64 slot = hash % cast(u64) map->hashes.len;
+    isize idx = map->hashes.data[slot];
+
+    if (idx == 0) {
+        map->hashes.data[slot] = map->entries.len;
+    } else {
+        rwljEntry_String_String prev_entry = map->entries.data[idx];
+        while (prev_entry.next != 0) {
+            if (rwlj_string_are_equal(prev_entry.value, value)) {
+                return true;
+            }
+            prev_entry = map->entries.data[prev_entry.next];
+        }
+        prev_entry.next = map->entries.len;
+    }
+
+    rwljEntry_String_String entry = {
+        .hash = hash,
+        .key = key,
+        .value = value,
+    };
+    rwlj_array_append(&map->entries, entry);
+
+    return true;
+}
+
+rwljString
+rwlj_map_string_string_get(rwljMap_String_String *map, rwljString key, bool *ok)
+{
+    rwljString nil = { 0 };
+
+    if (map == NULL) {
+        if (ok != NULL) {
+            *ok = false;
+        }
+
+        return nil;
+    }
+
+    u64 hash = rwlj_murmur_hash_64(key.data, key.len);
+    u64 slot = hash % cast(u64) map->hashes.len;
+    isize idx = map->hashes.data[slot];
+
+    bool found = false;
+    rwljEntry_String_String entry = map->entries.data[idx];
+    do {
+        if (rwlj_string_are_equal(key, entry.key)) {
+            found = true;
+            break;
+        }
+        entry = map->entries.data[entry.next];
+    } while (entry.next != 0);
+
+    if (!found) {
+        if (ok != NULL) {
+            *ok = false;
+        }
+        entry.value = nil;
+    }
+
+    return entry.value;
+}
 
 /*
  *  Sorting
@@ -1612,6 +1868,64 @@ rwlj_classify(f64 f)
     }
 
     return class;
+}
+
+/*
+ *  Hashing
+ */
+
+u64
+rwlj_murmur_hash_64(void const *data, isize len)
+{
+    return rwlj_murmur_hash_64_seed(data, len, RWLJ_MURMUR_DEFAULT_SEED);
+}
+
+u64
+rwlj_murmur_hash_64_seed(void const *data_, isize len, u64 seed)
+{
+    u64 const m = 0xc6a4a7935bd1e995ULL;
+    i32 const r = 47;
+
+    u64 h = seed ^ (cast(u64) len * m);
+
+    u64 const *data = cast(u64 const *) data_;
+    u8 const *data2 = cast(u8 const *) data_;
+    u64 const *end = data + (len / 8);
+
+    while (data != end) {
+        u64 k = *data++;
+
+        k *= m;
+        k ^= k >> r;
+        k *= m;
+
+        h ^= k;
+        h *= m;
+    }
+
+    switch (len & 7) {
+    case 7:
+        h ^= cast(u64)(data2[6]) << 48;
+    case 6:
+        h ^= cast(u64)(data2[5]) << 40;
+    case 5:
+        h ^= cast(u64)(data2[4]) << 32;
+    case 4:
+        h ^= cast(u64)(data2[3]) << 24;
+    case 3:
+        h ^= cast(u64)(data2[2]) << 16;
+    case 2:
+        h ^= cast(u64)(data2[1]) << 8;
+    case 1:
+        h ^= cast(u64)(data2[0]);
+        h *= m;
+    };
+
+    h ^= h >> r;
+    h *= m;
+    h ^= h >> r;
+
+    return h;
 }
 
 /*
