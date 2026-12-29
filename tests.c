@@ -12,6 +12,294 @@
 #define RWLJ_IMPLEMENTATION
 #include "rwlj.h"
 
+typedef struct rwljEntry_U64_U64 {
+    u64 hash;
+    isize next;
+    u64 key;
+    u64 value;
+} rwljEntry_U64_U64;
+typedef struct rwljArray_Entry_U64_U64 {
+    rwljEntry_U64_U64 *data;
+    isize len;
+    isize capacity;
+    rwljArray_Kind kind;
+    rwljArena *arena;
+    usize item_size;
+} rwljArray_Entry_U64_U64;
+typedef struct rwljSlice_Entry_U64_U64 {
+    rwljEntry_U64_U64 *data;
+    isize len;
+} rwljSlice_Entry_U64_U64;
+typedef struct rwljMap_U64_U64 {
+    rwljArena *arena;
+    isize capacity;
+    rwljSlice_Isize hashes;
+    rwljHash_Proc *hash_proc;
+    rwljArray_Entry_U64_U64 entries;
+} rwljMap_U64_U64;
+_Bool
+rwlj_map_u64_u64_alloc(rwljMap_U64_U64 *map, isize capacity, rwljArena *arena);
+_Bool
+rwlj_map_u64_u64_alloc(rwljMap_U64_U64 *map, isize capacity, rwljArena *arena)
+{
+    if (map == ((void *)0) || arena == ((void *)0)) {
+        return 0;
+    }
+    usize hashes_size = (usize)(capacity * (isize)(sizeof(isize)));
+    rwljSlice_Isize hashes = {
+        rwlj_arena_alloc_aligned(arena, hashes_size, (isize)(sizeof(void *))),
+        capacity,
+    };
+    if (hashes.data == ((void *)0)) {
+        return 0;
+    }
+    usize entries_size =
+        (usize)(capacity * (isize)(sizeof(rwljSlice_Entry_U64_U64)));
+    rwljSlice_Entry_U64_U64 entries_data = {
+        rwlj_arena_alloc_aligned(arena, entries_size, (isize)(sizeof(void *))),
+        capacity,
+    };
+    if (entries_data.data == ((void *)0)) {
+        return 0;
+    }
+    rwljArray_Entry_U64_U64 entries = { 0 };
+    do {
+        (&entries)->arena = ((void *)0);
+        (&entries)->len = 0;
+        (&entries)->capacity = (&entries_data)->len;
+        (&entries)->kind = RWLJ_ARRAY_FIXED;
+        (&entries)->item_size = (isize)(sizeof((&entries)->data[0]));
+        (&entries)->data = (&entries_data)->data;
+    } while (0);
+    (void)((((&entries)->kind == RWLJ_ARRAY_GROWING &&
+             (&entries)->len < (&entries)->capacity) ||
+            __rwlj_array_resize(
+                (rwljArray_I64 *)&entries, (8 + ((&entries)->capacity) * 2)
+            )) || ((&entries)->kind == RWLJ_ARRAY_FIXED &&
+                   (&entries)->len < (&entries)->capacity)
+               ? ((&entries)->data[((&entries)->len)] =
+                      ((rwljEntry_U64_U64){ 0 }),
+                  (&entries)->len += 1,
+                  1)
+               : 0);
+    map->arena = arena;
+    map->capacity = capacity;
+    map->hashes = hashes;
+    map->entries = entries;
+    return 1;
+}
+_Bool rwlj_map_u64_u64_init_reserve(
+    rwljMap_U64_U64 *map,
+    rwljHash_Proc *callback,
+    isize capacity,
+    rwljArena *arena
+);
+_Bool
+rwlj_map_u64_u64_init_reserve(
+    rwljMap_U64_U64 *map,
+    rwljHash_Proc *callback,
+    isize capacity,
+    rwljArena *arena
+)
+{
+    if (map == ((void *)0) || arena == ((void *)0)) {
+        return 0;
+    }
+    _Bool ok = rwlj_map_u64_u64_alloc(map, capacity, arena);
+    if (ok) {
+        map->hash_proc = callback;
+    }
+    return ok;
+}
+_Bool rwlj_map_u64_u64_init(
+    rwljMap_U64_U64 *map,
+    rwljHash_Proc *callback,
+    rwljArena *arena
+);
+_Bool
+rwlj_map_u64_u64_init(
+    rwljMap_U64_U64 *map,
+    rwljHash_Proc *callback,
+    rwljArena *arena
+)
+{
+    isize capacity = (8 + (0) * 2);
+    return rwlj_map_u64_u64_init_reserve(map, callback, capacity, arena);
+}
+void rwlj_map_u64_u64_rehash(rwljMap_U64_U64 *new, rwljMap_U64_U64 *old);
+void
+rwlj_map_u64_u64_rehash(rwljMap_U64_U64 *new, rwljMap_U64_U64 *old)
+{
+    if (new == ((void *)0) || old == ((void *)0)) {
+        return;
+    }
+    for (isize i = 0; i < old->entries.len; i += 1) {
+        rwljEntry_U64_U64 old_entry = old->entries.data[i];
+        u64 slot = old_entry.hash % (u64)old->hashes.len;
+        isize idx = old->hashes.data[slot];
+        if (idx == 0) {
+            continue;
+        }
+        old_entry.next = 0;
+        u64 new_slot = old_entry.hash % (u64)new->hashes.len;
+        isize new_idx = new->hashes.data[new_slot];
+        if (new_idx == 0) {
+            new->hashes.data[new_slot] = idx;
+            (void)((((&new->entries)->kind == RWLJ_ARRAY_GROWING &&
+                     (&new->entries)->len < (&new->entries)->capacity) ||
+                    __rwlj_array_resize(
+                        (rwljArray_I64 *)&new->entries,
+                        (8 + ((&new->entries)->capacity) * 2)
+                    )) || ((&new->entries)->kind == RWLJ_ARRAY_FIXED &&
+                           (&new->entries)->len < (&new->entries)->capacity)
+                       ? ((&new->entries)->data[((&new->entries)->len)] =
+                              (old_entry),
+                          (&new->entries)->len += 1,
+                          1)
+                       : 0);
+            continue;
+        }
+        rwljEntry_U64_U64 *new_entry = &new->entries.data[new_idx];
+        while (new_entry->next != 0) {
+            new_entry = &new->entries.data[new_entry->next];
+        }
+        new_entry->next = new->entries.len;
+        (void)((((&new->entries)->kind == RWLJ_ARRAY_GROWING &&
+                 (&new->entries)->len < (&new->entries)->capacity) ||
+                __rwlj_array_resize(
+                    (rwljArray_I64 *)&new->entries,
+                    (8 + ((&new->entries)->capacity) * 2)
+                )) || ((&new->entries)->kind == RWLJ_ARRAY_FIXED &&
+                       (&new->entries)->len < (&new->entries)->capacity)
+                   ? ((&new->entries)->data[((&new->entries)->len)] =
+                          (old_entry),
+                      (&new->entries)->len += 1,
+                      1)
+                   : 0);
+    }
+}
+_Bool rwlj_map_u64_u64_reserve(rwljMap_U64_U64 *map, isize new_capacity);
+_Bool
+rwlj_map_u64_u64_reserve(rwljMap_U64_U64 *map, isize new_capacity)
+{
+    if (map == ((void *)0) || map->arena == ((void *)0) ||
+        new_capacity < map->capacity) {
+        return 0;
+    }
+    rwljMap_U64_U64 old_map = *map;
+    _Bool ok = rwlj_map_u64_u64_alloc(map, new_capacity, map->arena);
+    if (!ok) {
+        return 0;
+    }
+    memcpy(
+        map->entries.data,
+        old_map.entries.data,
+        (usize)(old_map.entries.len * (isize)(sizeof(old_map.entries.data[0])))
+    );
+    rwlj_map_u64_u64_rehash(map, &old_map);
+    return 1;
+}
+_Bool rwlj_map_u64_u64_grow(rwljMap_U64_U64 *map);
+_Bool
+rwlj_map_u64_u64_grow(rwljMap_U64_U64 *map)
+{
+    return rwlj_map_u64_u64_reserve(map, (8 + (map->capacity) * 2));
+}
+_Bool rwlj_map_u64_u64_is_full(rwljMap_U64_U64 *map);
+_Bool
+rwlj_map_u64_u64_is_full(rwljMap_U64_U64 *map)
+{
+    return (isize)(0.75 * (f64)map->entries.capacity) < map->entries.len;
+}
+_Bool rwlj_map_u64_u64_set(rwljMap_U64_U64 *map, u64 key, u64 value);
+_Bool
+rwlj_map_u64_u64_set(rwljMap_U64_U64 *map, u64 key, u64 value)
+{
+    if (map == ((void *)0)) {
+        return 0;
+    }
+    if (rwlj_map_u64_u64_is_full(map)) {
+        _Bool ok = rwlj_map_u64_u64_grow(map);
+        if (!ok) {
+            return 0;
+        }
+    }
+    u64 hash = map->hash_proc(&key, (usize)(isize)(sizeof(key)));
+    u64 slot = hash % (u64)map->hashes.len;
+    isize idx = map->hashes.data[slot];
+    if (idx == 0) {
+        map->hashes.data[slot] = map->entries.len;
+    } else {
+        rwljEntry_U64_U64 *prev_entry = &map->entries.data[idx];
+        while (prev_entry->next != 0) {
+            if (hash == prev_entry->hash) {
+                prev_entry->value = value;
+                return 1;
+            }
+            prev_entry = &map->entries.data[prev_entry->next];
+        }
+        prev_entry->next = map->entries.len;
+    }
+    rwljEntry_U64_U64 entry = {
+        .hash = hash,
+        .key = key,
+        .value = value,
+    };
+    (void)((((&map->entries)->kind == RWLJ_ARRAY_GROWING &&
+             (&map->entries)->len < (&map->entries)->capacity) ||
+            __rwlj_array_resize(
+                (rwljArray_I64 *)&map->entries,
+                (8 + ((&map->entries)->capacity) * 2)
+            )) || ((&map->entries)->kind == RWLJ_ARRAY_FIXED &&
+                   (&map->entries)->len < (&map->entries)->capacity)
+               ? ((&map->entries)->data[((&map->entries)->len)] = (entry),
+                  (&map->entries)->len += 1,
+                  1)
+               : 0);
+    return 1;
+}
+u64 rwlj_map_u64_u64_get(rwljMap_U64_U64 *map, u64 key, _Bool *ok);
+u64
+rwlj_map_u64_u64_get(rwljMap_U64_U64 *map, u64 key, _Bool *ok)
+{
+    _Bool _ok = 1;
+    do {
+        if (map != ((void *)0)) {
+            break;
+        }
+        rwlj_eprintfln(
+            "Assertion failure at %s:%d:%s()",
+            "/home/espritmakomako/Repos/projects/rwlj.h/tests.c",
+            15,
+            __func__
+        );
+        __builtin_trap();
+    } while (0);
+    u64 hash = map->hash_proc(&key, (isize)(sizeof(key)));
+    u64 slot = hash % (u64)map->hashes.len;
+    isize idx = map->hashes.data[slot];
+    _Bool found = 0;
+    rwljEntry_U64_U64 entry = map->entries.data[idx];
+    do {
+        if (hash == entry.hash) {
+            found = 1;
+            break;
+        }
+        entry = map->entries.data[entry.next];
+    } while (entry.next != 0);
+    if (!found) {
+        _ok = 0;
+        entry.value = map->entries.data[0].value;
+    }
+    if (ok != ((void *)0)) {
+        *ok = _ok;
+    }
+    return entry.value;
+}
+
+// GENERIC_MAP(u64, U64, u64, u64, U64, u64)
+GENERIC_MAP(char *, CString, cstring, u64, U64, u64)
+
 // The dumbest tests you'll ever gonna see
 
 typedef void (*rwljTest_Proc)(void);
@@ -3509,6 +3797,153 @@ test_file(void)
     rwlj_file_delete(rwlj_file_test_path);
 }
 
+void
+test_map(void)
+{
+    DESCRIBE("rwljMap tests");
+
+    TEST("Hash helpers produce stable hashes")
+    {
+        rwljString string_key = STRING("map key");
+        char *cstring_key = "map key";
+        i64 signed_key = -42;
+        u64 unsigned_key = 42;
+
+        rwlj_testing_expect_value(
+            rwlj_map_hash_string(&string_key, sizeof(string_key)),
+            rwlj_map_hash_string(&string_key, sizeof(string_key))
+        );
+        rwlj_testing_expect_value(
+            rwlj_map_hash_cstring(&cstring_key, sizeof(cstring_key)),
+            rwlj_map_hash_cstring(&cstring_key, sizeof(cstring_key))
+        );
+        rwlj_testing_expect_value(
+            rwlj_map_hash_i64(&signed_key, sizeof(signed_key)),
+            rwlj_map_hash_i64(&signed_key, sizeof(signed_key))
+        );
+        rwlj_testing_expect_value(
+            rwlj_map_hash_u64(&unsigned_key, sizeof(unsigned_key)),
+            rwlj_map_hash_u64(&unsigned_key, sizeof(unsigned_key))
+        );
+    }
+
+    rwljArena arena = { 0 };
+    rwlj_arena_init(&arena, RWLJ_ARENA_STATIC);
+    rwljArena_Temp temp = rwlj_arena_temp_begin(&arena);
+
+    TEST("Initializes and uses a generated map")
+    {
+        rwljMap_U64_U64 map = { 0 };
+        rwlj_testing_expect(
+            rwlj_map_u64_u64_init_reserve(&map, rwlj_map_hash_u64, 8, &arena)
+        );
+        rwlj_testing_expect(!rwlj_map_u64_u64_is_full(&map));
+        rwlj_testing_expect(rwlj_map_u64_u64_set(&map, 1, 10));
+        rwlj_testing_expect(rwlj_map_u64_u64_set(&map, 2, 20));
+        rwlj_testing_expect(rwlj_map_u64_u64_set(&map, 1, 11));
+
+        bool ok = false;
+        rwlj_testing_expect_value(rwlj_map_u64_u64_get(&map, 1, &ok), 11);
+        rwlj_testing_expect(ok);
+        rwlj_testing_expect_value(rwlj_map_u64_u64_get(&map, 2, &ok), 20);
+        rwlj_testing_expect(ok);
+        rwlj_testing_expect_value(rwlj_map_u64_u64_get(&map, 3, &ok), 0);
+        rwlj_testing_expect(!ok);
+    }
+
+    TEST("Initializes with default capacity and grows")
+    {
+        rwljMap_U64_U64 map = { 0 };
+        rwlj_testing_expect(
+            rwlj_map_u64_u64_init(&map, rwlj_map_hash_u64, &arena)
+        );
+        isize initial_capacity = map.capacity;
+        rwlj_testing_expect(rwlj_map_u64_u64_grow(&map));
+        rwlj_testing_expect(map.capacity > initial_capacity);
+    }
+
+    TEST("Reserves capacity and rehashes existing entries")
+    {
+        rwljMap_U64_U64 old_map = { 0 };
+        rwljMap_U64_U64 new_map = { 0 };
+        rwlj_testing_expect(rwlj_map_u64_u64_init_reserve(
+            &old_map, rwlj_map_hash_u64, 8, &arena
+        ));
+        rwlj_testing_expect(rwlj_map_u64_u64_set(&old_map, 11, 110));
+        rwlj_testing_expect(rwlj_map_u64_u64_set(&old_map, 22, 220));
+        rwlj_testing_expect(rwlj_map_u64_u64_reserve(&old_map, 16));
+        rwlj_testing_expect_value(old_map.capacity, 16);
+
+        rwlj_testing_expect(rwlj_map_u64_u64_alloc(&new_map, 16, &arena));
+        new_map.hash_proc = rwlj_map_hash_u64;
+        rwlj_map_u64_u64_rehash(&new_map, &old_map);
+
+        bool ok = false;
+        rwlj_testing_expect_value(rwlj_map_u64_u64_get(&new_map, 11, &ok), 110);
+        rwlj_testing_expect(ok);
+        rwlj_testing_expect_value(rwlj_map_u64_u64_get(&new_map, 22, &ok), 220);
+        rwlj_testing_expect(ok);
+    }
+
+    TEST("Uses the cstring hash helper for generated maps")
+    {
+        rwljMap_CString_U64 map = { 0 };
+        rwlj_testing_expect(
+            rwlj_map_cstring_u64_init(&map, rwlj_map_hash_cstring, &arena)
+        );
+        char *key = "hello";
+        rwlj_testing_expect(rwlj_map_cstring_u64_set(&map, key, 123));
+
+        bool ok = false;
+        rwlj_testing_expect_value(
+            rwlj_map_cstring_u64_get(&map, key, &ok), 123
+        );
+        rwlj_testing_expect(ok);
+    }
+
+    rwlj_arena_temp_end(temp);
+
+    TEST("Inserts and retrieves various elements from map")
+    {
+        typedef struct rwljMap_Test {
+            u64 hash;
+            u64 key;
+            u64 value;
+        } rwljMap_Test;
+
+        rwljMap_Test entries[128] = { 0 };
+
+        for (isize i = 0, n = rwlj_count_of(entries); i < n; i += 1) {
+            entries[i].key = cast(u64) i;
+            entries[i].value = cast(u64) i;
+            entries[i].hash =
+                rwlj_map_hash_u64(&entries[i].key, sizeof(entries[i].key));
+        }
+
+        rwljMap_U64_U64 map = { 0 };
+        rwlj_testing_expect(
+            rwlj_map_u64_u64_init(&map, rwlj_map_hash_u64, &arena)
+        );
+
+        for (isize i = 0, n = rwlj_count_of(entries); i < n; i += 1) {
+            rwlj_testing_expect(
+                rwlj_map_u64_u64_set(&map, entries[i].key, entries[i].value)
+            );
+        }
+
+        bool ok = false;
+        for (isize i = 0, n = rwlj_count_of(entries); i < n; i += 1) {
+            rwlj_testing_expect_value(
+                rwlj_map_u64_u64_get(&map, entries[i].key, &ok),
+                entries[i].value
+            );
+            rwlj_testing_expect(ok);
+        }
+    }
+
+    rwlj_arena_destroy(&arena);
+}
+
 // clang-format off
 rwljTest_Proc test_arr[] = {
     test_math,
@@ -3522,6 +3957,7 @@ rwljTest_Proc test_arr[] = {
     test_unicode,
     test_socket,
     test_file,
+    test_map,
 };
 // clang-format on
 

@@ -823,7 +823,6 @@ u64 rwlj_murmur_hash_64(void const *data, usize len);
     T##_##Key_Name##_##Value_Name##_Value
 #define rwlj_map_concat_key(T, Key_Name, Value_Name)                           \
     T##_##Key_Name##_##Value_Name##_Key
-
 #define rwlj_map_proc_concat(key_name, value_name, proc)                       \
     rwlj_map_##key_name##_##value_name##_##proc
 
@@ -989,13 +988,13 @@ RWLJ_MAP_HASH_PROC(rwlj_map_hash_u64);
                 continue;                                                      \
             }                                                                  \
                                                                                \
-            rwlj_map_concat(rwljEntry, Key_Name, Value_Name) new_entry =       \
-                new->entries.data[new_idx];                                    \
-            while (new_entry.next != 0) {                                      \
-                new_entry = new->entries.data[new_entry.next];                 \
+            rwlj_map_concat(rwljEntry, Key_Name, Value_Name) *new_entry =      \
+                &new->entries.data[new_idx];                                   \
+            while (new_entry->next != 0) {                                     \
+                new_entry = &new->entries.data[new_entry->next];               \
             }                                                                  \
+            new_entry->next = new->entries.len;                                \
             rwlj_array_append(&new->entries, old_entry);                       \
-            new_entry.next = new->entries.len - 1;                             \
         }                                                                      \
     }                                                                          \
                                                                                \
@@ -1054,8 +1053,8 @@ RWLJ_MAP_HASH_PROC(rwlj_map_hash_u64);
     )                                                                          \
     {                                                                          \
         return cast(isize)(                                                    \
-                   RWLJ_MAP_LOAD_FACTOR * cast(f64) map->entries.len           \
-               ) >= map->entries.capacity;                                     \
+                   RWLJ_MAP_LOAD_FACTOR * cast(f64) map->entries.capacity      \
+               ) < map->entries.len;                                           \
     }                                                                          \
                                                                                \
     bool rwlj_map_proc_concat(key_name, value_name, set)(                      \
@@ -1087,17 +1086,17 @@ RWLJ_MAP_HASH_PROC(rwlj_map_hash_u64);
         if (idx == 0) {                                                        \
             map->hashes.data[slot] = map->entries.len;                         \
         } else {                                                               \
-            rwlj_map_concat(rwljEntry, Key_Name, Value_Name) prev_entry =      \
-                map->entries.data[idx];                                        \
-            while (prev_entry.next != 0) {                                     \
-                if (hash == prev_entry.hash) {                                 \
-                    prev_entry.value = value;                                  \
+            rwlj_map_concat(rwljEntry, Key_Name, Value_Name) *prev_entry =     \
+                &map->entries.data[idx];                                       \
+            while (prev_entry->next != 0) {                                    \
+                if (hash == prev_entry->hash) {                                \
+                    prev_entry->value = value;                                 \
                                                                                \
                     return true;                                               \
                 }                                                              \
-                prev_entry = map->entries.data[prev_entry.next];               \
+                prev_entry = &map->entries.data[prev_entry->next];             \
             }                                                                  \
-            prev_entry.next = map->entries.len;                                \
+            prev_entry->next = map->entries.len;                               \
         }                                                                      \
                                                                                \
         rwlj_map_concat(rwljEntry, Key_Name, Value_Name) entry = {             \
@@ -2253,7 +2252,7 @@ rwlj_arena_alloc_aligned(rwljArena *arena, usize size, usize alignment)
         return NULL;
     }
 
-    usize used = arena->buf->used;
+    usize previously_used = arena->buf->used;
     void *allocation = rwlj_memory_buffer_alloc(arena->buf, size, alignment);
     switch (cast(enum rwljArena_Kind) arena->kind) {
     default: {
@@ -2269,6 +2268,7 @@ rwlj_arena_alloc_aligned(rwljArena *arena, usize size, usize alignment)
         break;
     }
     case RWLJ_ARENA_GROWING: {
+        usize alloc_size = 0;
         if (allocation == NULL) {
             usize reserve_size = arena->min_reserve;
             usize commit_size = arena->min_commit;
@@ -2294,15 +2294,16 @@ rwlj_arena_alloc_aligned(rwljArena *arena, usize size, usize alignment)
             if (allocation == NULL) {
                 break;
             }
-            used = arena->buf->used;
+            alloc_size = arena->buf->used;
         } else {
-            if (used > arena->buf->used) {
-                used = used - arena->buf->used;
+            // Mostly to avoid overflow
+            if (previously_used > arena->buf->used) {
+                alloc_size = previously_used - arena->buf->used;
             } else {
-                used = arena->buf->used - used;
+                alloc_size = arena->buf->used - previously_used;
             }
         }
-        arena->total_used += used;
+        arena->total_used += alloc_size;
 
         break;
     }
@@ -2313,6 +2314,10 @@ rwlj_arena_alloc_aligned(rwljArena *arena, usize size, usize alignment)
 
         break;
     }
+    }
+
+    if (allocation != NULL) {
+        rwlj_memory_zero(allocation, size);
     }
 
     return allocation;
@@ -2550,16 +2555,22 @@ rwlj_murmur_hash_64_seed(void const *data_, usize len, u64 seed)
     switch (len & 7) {
     case 7:
         h ^= cast(u64)(data2[6]) << 48;
+        // fallthrough
     case 6:
         h ^= cast(u64)(data2[5]) << 40;
+        // fallthrough
     case 5:
         h ^= cast(u64)(data2[4]) << 32;
+        // fallthrough
     case 4:
         h ^= cast(u64)(data2[3]) << 24;
+        // fallthrough
     case 3:
         h ^= cast(u64)(data2[2]) << 16;
+        // fallthrough
     case 2:
         h ^= cast(u64)(data2[1]) << 8;
+        // fallthrough
     case 1:
         h ^= cast(u64)(data2[0]);
         h *= m;
