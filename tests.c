@@ -37,26 +37,28 @@ typedef struct rwljMap_U64_U64 {
     rwljHash_Proc *hash_proc;
     rwljArray_Entry_U64_U64 entries;
 } rwljMap_U64_U64;
+_Bool rwlj_map_u64_u64_alloc(rwljMap_U64_U64 *map, isize capacity);
 _Bool
-rwlj_map_u64_u64_alloc(rwljMap_U64_U64 *map, isize capacity, rwljArena *arena);
-_Bool
-rwlj_map_u64_u64_alloc(rwljMap_U64_U64 *map, isize capacity, rwljArena *arena)
+rwlj_map_u64_u64_alloc(rwljMap_U64_U64 *map, isize capacity)
 {
-    if (map == ((void *)0) || arena == ((void *)0)) {
+    if (map == ((void *)0) || map->arena == ((void *)0)) {
         return 0;
     }
     usize hashes_size = (usize)(capacity * (isize)(sizeof(isize)));
     rwljSlice_Isize hashes = {
-        rwlj_arena_alloc_aligned(arena, hashes_size, (isize)(sizeof(void *))),
+        rwlj_arena_alloc_aligned(
+            map->arena, hashes_size, (isize)(sizeof(void *))
+        ),
         capacity,
     };
     if (hashes.data == ((void *)0)) {
         return 0;
     }
-    usize entries_size =
-        (usize)(capacity * (isize)(sizeof(rwljSlice_Entry_U64_U64)));
+    usize entries_size = (usize)(capacity * (isize)(sizeof(rwljEntry_U64_U64)));
     rwljSlice_Entry_U64_U64 entries_data = {
-        rwlj_arena_alloc_aligned(arena, entries_size, (isize)(sizeof(void *))),
+        rwlj_arena_alloc_aligned(
+            map->arena, entries_size, (isize)(sizeof(void *))
+        ),
         capacity,
     };
     if (entries_data.data == ((void *)0)) {
@@ -82,7 +84,6 @@ rwlj_map_u64_u64_alloc(rwljMap_U64_U64 *map, isize capacity, rwljArena *arena)
                   (&entries)->len += 1,
                   1)
                : 0);
-    map->arena = arena;
     map->capacity = capacity;
     map->hashes = hashes;
     map->entries = entries;
@@ -105,10 +106,9 @@ rwlj_map_u64_u64_init_reserve(
     if (map == ((void *)0) || arena == ((void *)0)) {
         return 0;
     }
-    _Bool ok = rwlj_map_u64_u64_alloc(map, capacity, arena);
-    if (ok) {
-        map->hash_proc = callback;
-    }
+    map->arena = arena;
+    _Bool ok = rwlj_map_u64_u64_alloc(map, capacity);
+    map->hash_proc = callback;
     return ok;
 }
 _Bool rwlj_map_u64_u64_init(
@@ -133,7 +133,7 @@ rwlj_map_u64_u64_rehash(rwljMap_U64_U64 *new, rwljMap_U64_U64 *old)
     if (new == ((void *)0) || old == ((void *)0)) {
         return;
     }
-    for (isize i = 0; i < old->entries.len; i += 1) {
+    for (isize i = 1; i < old->entries.len; i += 1) {
         rwljEntry_U64_U64 old_entry = old->entries.data[i];
         u64 slot = old_entry.hash % (u64)old->hashes.len;
         isize idx = old->hashes.data[slot];
@@ -144,7 +144,7 @@ rwlj_map_u64_u64_rehash(rwljMap_U64_U64 *new, rwljMap_U64_U64 *old)
         u64 new_slot = old_entry.hash % (u64)new->hashes.len;
         isize new_idx = new->hashes.data[new_slot];
         if (new_idx == 0) {
-            new->hashes.data[new_slot] = idx;
+            new->hashes.data[new_slot] = new->entries.len;
             (void)((((&new->entries)->kind == RWLJ_ARRAY_GROWING &&
                      (&new->entries)->len < (&new->entries)->capacity) ||
                     __rwlj_array_resize(
@@ -186,17 +186,15 @@ rwlj_map_u64_u64_reserve(rwljMap_U64_U64 *map, isize new_capacity)
         new_capacity < map->capacity) {
         return 0;
     }
-    rwljMap_U64_U64 old_map = *map;
-    _Bool ok = rwlj_map_u64_u64_alloc(map, new_capacity, map->arena);
+    rwljMap_U64_U64 new_map = { 0 };
+    _Bool ok = rwlj_map_u64_u64_init_reserve(
+        &new_map, map->hash_proc, new_capacity, map->arena
+    );
     if (!ok) {
         return 0;
     }
-    memcpy(
-        map->entries.data,
-        old_map.entries.data,
-        (usize)(old_map.entries.len * (isize)(sizeof(old_map.entries.data[0])))
-    );
-    rwlj_map_u64_u64_rehash(map, &old_map);
+    rwlj_map_u64_u64_rehash(&new_map, map);
+    *map = new_map;
     return 1;
 }
 _Bool rwlj_map_u64_u64_grow(rwljMap_U64_U64 *map);
@@ -231,10 +229,13 @@ rwlj_map_u64_u64_set(rwljMap_U64_U64 *map, u64 key, u64 value)
         map->hashes.data[slot] = map->entries.len;
     } else {
         rwljEntry_U64_U64 *prev_entry = &map->entries.data[idx];
-        while (prev_entry->next != 0) {
+        while (1) {
             if (hash == prev_entry->hash) {
                 prev_entry->value = value;
                 return 1;
+            }
+            if (prev_entry->next == 0) {
+                break;
             }
             prev_entry = &map->entries.data[prev_entry->next];
         }
@@ -262,7 +263,6 @@ u64 rwlj_map_u64_u64_get(rwljMap_U64_U64 *map, u64 key, _Bool *ok);
 u64
 rwlj_map_u64_u64_get(rwljMap_U64_U64 *map, u64 key, _Bool *ok)
 {
-    _Bool _ok = 1;
     do {
         if (map != ((void *)0)) {
             break;
@@ -275,18 +275,22 @@ rwlj_map_u64_u64_get(rwljMap_U64_U64 *map, u64 key, _Bool *ok)
         );
         __builtin_trap();
     } while (0);
+    _Bool _ok = 1;
     u64 hash = map->hash_proc(&key, (isize)(sizeof(key)));
     u64 slot = hash % (u64)map->hashes.len;
     isize idx = map->hashes.data[slot];
     _Bool found = 0;
     rwljEntry_U64_U64 entry = map->entries.data[idx];
-    do {
+    while (1) {
         if (hash == entry.hash) {
             found = 1;
             break;
         }
+        if (entry.next == 0) {
+            break;
+        }
         entry = map->entries.data[entry.next];
-    } while (entry.next != 0);
+    }
     if (!found) {
         _ok = 0;
         entry.value = map->entries.data[0].value;
@@ -3874,8 +3878,9 @@ test_map(void)
         rwlj_testing_expect(rwlj_map_u64_u64_reserve(&old_map, 16));
         rwlj_testing_expect_value(old_map.capacity, 16);
 
-        rwlj_testing_expect(rwlj_map_u64_u64_alloc(&new_map, 16, &arena));
-        new_map.hash_proc = rwlj_map_hash_u64;
+        rwlj_testing_expect(rwlj_map_u64_u64_init_reserve(
+            &new_map, old_map.hash_proc, 16, &arena
+        ));
         rwlj_map_u64_u64_rehash(&new_map, &old_map);
 
         bool ok = false;
