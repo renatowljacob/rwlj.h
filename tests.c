@@ -12,8 +12,8 @@
 #define RWLJ_IMPLEMENTATION
 #include "rwlj.h"
 
-GENERIC_MAP(u64, U64, u64, u64, U64, u64);
-GENERIC_MAP(char *, CString, cstring, u64, U64, u64);
+GENERIC_MAP(u64, u64, U64_U64, u64_u64);
+GENERIC_MAP(char *, u64, CString_U64, cstring_u64);
 
 // The dumbest tests you'll ever gonna see
 
@@ -3525,20 +3525,36 @@ test_map(void)
         u64 unsigned_key = 42;
 
         rwlj_testing_expect_value(
-            rwlj_map_hash_string(&string_key, sizeof(string_key)),
-            rwlj_map_hash_string(&string_key, sizeof(string_key))
+            rwlj_map_proc_string(
+                RWLJ_MAP_PROC_OP_HASH, &string_key, NULL, sizeof(string_key)
+            ),
+            rwlj_map_proc_string(
+                RWLJ_MAP_PROC_OP_HASH, &string_key, NULL, sizeof(string_key)
+            )
         );
         rwlj_testing_expect_value(
-            rwlj_map_hash_cstring(&cstring_key, sizeof(cstring_key)),
-            rwlj_map_hash_cstring(&cstring_key, sizeof(cstring_key))
+            rwlj_map_proc_cstring(
+                RWLJ_MAP_PROC_OP_HASH, &cstring_key, NULL, sizeof(cstring_key)
+            ),
+            rwlj_map_proc_cstring(
+                RWLJ_MAP_PROC_OP_HASH, &cstring_key, NULL, sizeof(cstring_key)
+            )
         );
         rwlj_testing_expect_value(
-            rwlj_map_hash_i64(&signed_key, sizeof(signed_key)),
-            rwlj_map_hash_i64(&signed_key, sizeof(signed_key))
+            rwlj_map_proc_mem(
+                RWLJ_MAP_PROC_OP_HASH, &signed_key, NULL, sizeof(signed_key)
+            ),
+            rwlj_map_proc_mem(
+                RWLJ_MAP_PROC_OP_HASH, &signed_key, NULL, sizeof(signed_key)
+            )
         );
         rwlj_testing_expect_value(
-            rwlj_map_hash_u64(&unsigned_key, sizeof(unsigned_key)),
-            rwlj_map_hash_u64(&unsigned_key, sizeof(unsigned_key))
+            rwlj_map_proc_mem(
+                RWLJ_MAP_PROC_OP_HASH, &unsigned_key, NULL, sizeof(unsigned_key)
+            ),
+            rwlj_map_proc_mem(
+                RWLJ_MAP_PROC_OP_HASH, &unsigned_key, NULL, sizeof(unsigned_key)
+            )
         );
     }
 
@@ -3550,7 +3566,7 @@ test_map(void)
     {
         rwljMap_U64_U64 map = { 0 };
         rwlj_testing_expect(
-            rwlj_map_u64_u64_init_reserve(&map, rwlj_map_hash_u64, 8, &arena)
+            rwlj_map_u64_u64_init_reserve(&map, 8, rwlj_map_proc_mem, &arena)
         );
         rwlj_testing_expect(!rwlj_map_u64_u64_is_full(&map));
         rwlj_testing_expect(rwlj_map_u64_u64_set(&map, 1, 10));
@@ -3570,7 +3586,7 @@ test_map(void)
     {
         rwljMap_U64_U64 map = { 0 };
         rwlj_testing_expect(
-            rwlj_map_u64_u64_init(&map, rwlj_map_hash_u64, &arena)
+            rwlj_map_u64_u64_init(&map, rwlj_map_proc_mem, &arena)
         );
         isize initial_capacity = map.capacity;
         rwlj_testing_expect(rwlj_map_u64_u64_grow(&map));
@@ -3582,16 +3598,16 @@ test_map(void)
         rwljMap_U64_U64 old_map = { 0 };
         rwljMap_U64_U64 new_map = { 0 };
         rwlj_testing_expect(rwlj_map_u64_u64_init_reserve(
-            &old_map, rwlj_map_hash_u64, 8, &arena
+            &old_map, 8, rwlj_map_proc_mem, &arena
         ));
         rwlj_testing_expect(rwlj_map_u64_u64_set(&old_map, 11, 110));
         rwlj_testing_expect(rwlj_map_u64_u64_set(&old_map, 22, 220));
         rwlj_testing_expect(rwlj_map_u64_u64_reserve(&old_map, 16));
         rwlj_testing_expect_value(old_map.capacity, 16);
 
-        rwlj_testing_expect(rwlj_map_u64_u64_init_reserve(
-            &new_map, old_map.hash_proc, 16, &arena
-        ));
+        rwlj_testing_expect(
+            rwlj_map_u64_u64_init_reserve(&new_map, 16, old_map.proc, &arena)
+        );
         rwlj_map_u64_u64_rehash(&new_map, &old_map);
 
         bool ok = false;
@@ -3605,7 +3621,7 @@ test_map(void)
     {
         rwljMap_CString_U64 map = { 0 };
         rwlj_testing_expect(
-            rwlj_map_cstring_u64_init(&map, rwlj_map_hash_cstring, &arena)
+            rwlj_map_cstring_u64_init(&map, rwlj_map_proc_cstring, &arena)
         );
         char *key = "hello";
         rwlj_testing_expect(rwlj_map_cstring_u64_set(&map, key, 123));
@@ -3632,13 +3648,17 @@ test_map(void)
         for (isize i = 0, n = rwlj_count_of(entries); i < n; i += 1) {
             entries[i].key = cast(u64) i;
             entries[i].value = cast(u64) i;
-            entries[i].hash =
-                rwlj_map_hash_u64(&entries[i].key, sizeof(entries[i].key));
+            entries[i].hash = rwlj_map_proc_mem(
+                RWLJ_MAP_PROC_OP_HASH,
+                &entries[i].key,
+                NULL,
+                sizeof(entries[i].key)
+            );
         }
 
         rwljMap_U64_U64 map = { 0 };
         rwlj_testing_expect(
-            rwlj_map_u64_u64_init(&map, rwlj_map_hash_u64, &arena)
+            rwlj_map_u64_u64_init(&map, rwlj_map_proc_mem, &arena)
         );
 
         for (isize i = 0, n = rwlj_count_of(entries); i < n; i += 1) {

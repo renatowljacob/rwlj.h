@@ -223,7 +223,7 @@ rwlj_static_assert(sizeof(f64) == 8, "f64 is not 8 bytes");
     (void *)((intptr)(object) - rwlj_offset_of(T, member))
 
 #define rwlj_no_op()     ((void)0)
-#define rwlj_unused(var) ((void)rwlj_size_of(var))
+#define rwlj_unused(var) ((void)sizeof(var))
 
 #ifdef RWLJ_DISABLE_ASSERT
 #define rwlj_debug_print(...) rwlj_no_op()
@@ -520,24 +520,24 @@ void __rwlj_arena_init_aligned(
         RWLJ_DEFAULT_ALIGNMENT                                                 \
     )
 
-#define rwlj_arena_init(arena, kind) __rwlj_arena_init(arena, kind, 0, 0, 0)
+#define rwlj_arena_init(arena, kind) __rwlj_arena_init((arena), (kind), 0, 0, 0)
 
 #define rwlj_arena_init_static(arena, total_size)                              \
-    __rwlj_arena_init(arena, RWLJ_ARENA_STATIC, total_size, 0, 0)
+    __rwlj_arena_init((arena), RWLJ_ARENA_STATIC, (total_size), 0, 0)
 
 #define rwlj_arena_init_growing(arena, total_size)                             \
-    __rwlj_arena_init(arena, RWLJ_ARENA_GROWING, total_size, 0, 0)
+    __rwlj_arena_init((arena), RWLJ_ARENA_GROWING, (total_size), 0, 0)
 
 #define rwlj_arena_init_from_buffer(arena, buf, total_size)                    \
-    __rwlj_arena_init(arena, RWLJ_ARENA_BUFFER, total_size, 0, buf)
+    __rwlj_arena_init((arena), RWLJ_ARENA_BUFFER, (total_size), 0, (buf))
 
 void *rwlj_arena_alloc_aligned(rwljArena *arena, usize size, usize alignment);
 #define rwlj_arena_alloc(arena, size)                                          \
-    rwlj_arena_alloc_aligned(arena, size, RWLJ_DEFAULT_ALIGNMENT)
+    rwlj_arena_alloc_aligned((arena), (size), RWLJ_DEFAULT_ALIGNMENT)
 
-// TODO: wtf this doesnt specify sizeof(item)
-#define rwlj_arena_alloc_slice(arena, size)                                    \
-    { rwlj_arena_alloc(arena, cast(usize)(size)), size }
+#define rwlj_arena_alloc_slice(arena, len, item_T)                             \
+    { rwlj_arena_alloc((arena), cast(usize)((len) * rwlj_size_of(item_T))),    \
+      (len) }
 
 void *rwlj_arena_resize_aligned(
     rwljArena *arena,
@@ -548,7 +548,7 @@ void *rwlj_arena_resize_aligned(
 );
 #define rwlj_arena_resize(arena, old_mem, old_size, new_size)                  \
     rwlj_arena_resize_aligned(                                                 \
-        arena, old_mem, old_size, new_size, RWLJ_DEFAULT_ALIGNMENT             \
+        (arena), (old_mem), (old_size), (new_size), RWLJ_DEFAULT_ALIGNMENT     \
     )
 
 void rwlj_arena_free_all(rwljArena *arena);
@@ -811,100 +811,85 @@ bool __rwlj_array_resize(rwljArray_I64 *array, isize new_capacity);
 
 #define RWLJ_MURMUR_DEFAULT_SEED 0x9747b28c
 
-u64 rwlj_murmur_hash_64_seed(void const *data_, usize len, u64 seed);
-u64 rwlj_murmur_hash_64(void const *data, usize len);
+u64 rwlj_murmur_hash_64_seed(void const *data_, usize size, u64 seed);
+u64 rwlj_murmur_hash_64(void const *data, usize size);
 
 // I LOVE MACROS
 
-// TODO: Make the caller supply a callback that compares the key
-
 #define RWLJ_MAP_LOAD_FACTOR 0.75
 
-#define rwlj_map_concat(T, Key_Name, Value_Name) T##_##Key_Name##_##Value_Name
-#define rwlj_map_concat_value(T, Key_Name, Value_Name)                         \
-    T##_##Key_Name##_##Value_Name##_Value
-#define rwlj_map_concat_key(T, Key_Name, Value_Name)                           \
-    T##_##Key_Name##_##Value_Name##_Key
-#define rwlj_map_proc_concat(key_name, value_name, proc)                       \
-    rwlj_map_##key_name##_##value_name##_##proc
+#define rwlj_map_concat_value(T, Type_Name)   T##_##Type_Name##_Value
+#define rwlj_map_concat_key(T, Type_Name)     T##_##Type_Name##_Key
+#define rwlj_map_proc_concat(type_name, proc) rwlj_map_##type_name##_##proc
 
-#define RWLJ_MAP_HASH_PROC(proc) u64 proc(void *data, usize len)
-typedef RWLJ_MAP_HASH_PROC(rwljMap_Hash_Proc);
+// TODO: Support double arenas
 
-#define RWLJ_MAP_COMPARE_PROC(proc) bool proc(void *x, void *y, usize len)
-typedef RWLJ_MAP_COMPARE_PROC(rwljMap_Compare_Proc);
+enum rwljMap_Proc_Op {
+    RWLJ_MAP_PROC_OP_HASH,
+    RWLJ_MAP_PROC_OP_COMPARE,
+};
+typedef isize rwljMap_Proc_Op;
 
-// Default key hashing procedures
-RWLJ_MAP_HASH_PROC(rwlj_map_hash_mem);
-RWLJ_MAP_HASH_PROC(rwlj_map_hash_string);
-RWLJ_MAP_HASH_PROC(rwlj_map_hash_cstring);
+#define RWLJ_MAP_PROC(proc)                                                    \
+    u64 proc(rwljMap_Proc_Op op, void const *a, void const *b, usize size)
+typedef RWLJ_MAP_PROC(rwljMap_Proc);
 
-RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_mem);
-RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_string);
-RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
+// Default key hashing/comparison procedures
+RWLJ_MAP_PROC(rwlj_map_proc_mem);
+RWLJ_MAP_PROC(rwlj_map_proc_string);
+RWLJ_MAP_PROC(rwlj_map_proc_cstring);
 
-#define GENERIC_MAP(                                                           \
-    Key_T, Key_Name, key_name, Value_T, Value_Name, value_name                 \
-)                                                                              \
-    typedef struct rwlj_map_concat(rwljEntry, Key_Name, Value_Name) {          \
+#define GENERIC_MAP(Key_T, Value_T, Type_Name, type_name)                      \
+    typedef struct rwlj_concat_(rwljEntry, Type_Name) {                        \
         u64 hash;                                                              \
         isize next;                                                            \
         Key_T key;                                                             \
         Value_T value;                                                         \
-    } rwlj_map_concat(rwljEntry, Key_Name, Value_Name);                        \
+    } rwlj_concat_(rwljEntry, Type_Name);                                      \
                                                                                \
     GENERIC_ARRAY(                                                             \
-        rwlj_map_concat(rwljEntry, Key_Name, Value_Name),                      \
-        rwlj_map_concat(Entry, Key_Name, Value_Name)                           \
+        rwlj_concat_(rwljEntry, Type_Name), rwlj_concat_(Entry, Type_Name)     \
     );                                                                         \
                                                                                \
-    typedef struct rwlj_map_concat(rwljMap, Key_Name, Value_Name) {            \
+    typedef struct rwlj_concat_(rwljMap, Type_Name) {                          \
         rwljArena *arena;                                                      \
         isize capacity;                                                        \
         rwljSlice_Isize hashes;                                                \
-        rwljHash_Proc *hash_proc;                                              \
-        rwlj_map_concat(rwljArray_Entry, Key_Name, Value_Name) entries;        \
-    } rwlj_map_concat(rwljMap, Key_Name, Value_Name);                          \
+        rwljMap_Proc *proc;                                                    \
+        rwlj_concat_(rwljArray_Entry, Type_Name) entries;                      \
+    } rwlj_concat_(rwljMap, Type_Name);                                        \
                                                                                \
-    bool rwlj_map_proc_concat(key_name, value_name, alloc)(                    \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map, isize capacity   \
+    bool rwlj_map_proc_concat(type_name, alloc)(                               \
+        rwlj_concat_(rwljMap, Type_Name) * map, isize capacity                 \
     );                                                                         \
-    bool rwlj_map_proc_concat(key_name, value_name, alloc)(                    \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map, isize capacity   \
+    bool rwlj_map_proc_concat(type_name, alloc)(                               \
+        rwlj_concat_(rwljMap, Type_Name) * map, isize capacity                 \
     )                                                                          \
     {                                                                          \
         if (map == NULL || map->arena == NULL) {                               \
             return false;                                                      \
         }                                                                      \
                                                                                \
-        usize hashes_size = cast(usize)(capacity * rwlj_size_of(isize));       \
-        rwljSlice_Isize hashes = {                                             \
-            rwlj_arena_alloc(map->arena, hashes_size),                         \
-            capacity,                                                          \
-        };                                                                     \
+        rwljSlice_Isize hashes =                                               \
+            rwlj_arena_alloc_slice(map->arena, capacity, isize);               \
         if (hashes.data == NULL) {                                             \
             return false;                                                      \
         }                                                                      \
                                                                                \
-        usize entries_size = cast(usize)(                                      \
-            capacity *                                                         \
-            rwlj_size_of(rwlj_map_concat(rwljEntry, Key_Name, Value_Name))     \
-        );                                                                     \
-        rwlj_map_concat(rwljSlice_Entry, Key_Name, Value_Name)                 \
-            entries_data = {                                                   \
-                rwlj_arena_alloc(map->arena, entries_size),                    \
-                capacity,                                                      \
-            };                                                                 \
-        if (entries_data.data == NULL) {                                       \
+        rwlj_concat_(rwljSlice_Entry, Type_Name) entries_slice =               \
+            rwlj_arena_alloc_slice(                                            \
+                map->arena, capacity, rwlj_concat_(rwljEntry, Type_Name)       \
+            );                                                                 \
+        if (entries_slice.data == NULL) {                                      \
             return false;                                                      \
         }                                                                      \
-        rwlj_map_concat(rwljArray_Entry, Key_Name, Value_Name)                 \
-            entries = { 0 };                                                   \
-        rwlj_array_init_fixed_from_slice(&entries, &entries_data);             \
                                                                                \
-        /* Means invalid node */                                               \
+        rwlj_concat_(rwljArray_Entry, Type_Name) entries = { 0 };              \
+        rwlj_array_init_fixed_from_slice(&entries, &entries_slice);            \
+                                                                               \
+        /* Reserved node representing invalid state */                         \
         rwlj_array_append(                                                     \
-            &entries, (rwlj_map_concat(rwljEntry, Key_Name, Value_Name)){ 0 }  \
+            &entries, (rwlj_concat_(rwljEntry, Type_Name)){ 0 }                \
         );                                                                     \
                                                                                \
         map->capacity = capacity;                                              \
@@ -914,16 +899,16 @@ RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
         return true;                                                           \
     }                                                                          \
                                                                                \
-    bool rwlj_map_proc_concat(key_name, value_name, init_reserve)(             \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map,                  \
-        rwljHash_Proc * callback,                                              \
+    bool rwlj_map_proc_concat(type_name, init_reserve)(                        \
+        rwlj_concat_(rwljMap, Type_Name) * map,                                \
         isize capacity,                                                        \
+        rwljMap_Proc * proc,                                                   \
         rwljArena * arena                                                      \
     );                                                                         \
-    bool rwlj_map_proc_concat(key_name, value_name, init_reserve)(             \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map,                  \
-        rwljHash_Proc * callback,                                              \
+    bool rwlj_map_proc_concat(type_name, init_reserve)(                        \
+        rwlj_concat_(rwljMap, Type_Name) * map,                                \
         isize capacity,                                                        \
+        rwljMap_Proc * proc,                                                   \
         rwljArena * arena                                                      \
     )                                                                          \
     {                                                                          \
@@ -932,37 +917,36 @@ RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
         }                                                                      \
                                                                                \
         map->arena = arena;                                                    \
-        bool ok =                                                              \
-            rwlj_map_proc_concat(key_name, value_name, alloc)(map, capacity);  \
-        map->hash_proc = callback;                                             \
+        bool ok = rwlj_map_proc_concat(type_name, alloc)(map, capacity);       \
+        map->proc = proc;                                                      \
                                                                                \
         return ok;                                                             \
     }                                                                          \
                                                                                \
-    bool rwlj_map_proc_concat(key_name, value_name, init)(                     \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map,                  \
-        rwljHash_Proc * callback,                                              \
+    bool rwlj_map_proc_concat(type_name, init)(                                \
+        rwlj_concat_(rwljMap, Type_Name) * map,                                \
+        rwljMap_Proc * proc,                                                   \
         rwljArena * arena                                                      \
     );                                                                         \
-    bool rwlj_map_proc_concat(key_name, value_name, init)(                     \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map,                  \
-        rwljHash_Proc * callback,                                              \
+    bool rwlj_map_proc_concat(type_name, init)(                                \
+        rwlj_concat_(rwljMap, Type_Name) * map,                                \
+        rwljMap_Proc * proc,                                                   \
         rwljArena * arena                                                      \
     )                                                                          \
     {                                                                          \
         isize capacity = RWLJ_GROW_FORMULA(0);                                 \
-        return rwlj_map_proc_concat(key_name, value_name, init_reserve)(       \
-            map, callback, capacity, arena                                     \
+        return rwlj_map_proc_concat(type_name, init_reserve)(                  \
+            map, capacity, proc, arena                                         \
         );                                                                     \
     }                                                                          \
                                                                                \
-    void rwlj_map_proc_concat(key_name, value_name, rehash)(                   \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * new,                  \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * old                   \
+    void rwlj_map_proc_concat(type_name, rehash)(                              \
+        rwlj_concat_(rwljMap, Type_Name) * new,                                \
+        rwlj_concat_(rwljMap, Type_Name) * old                                 \
     );                                                                         \
-    void rwlj_map_proc_concat(key_name, value_name, rehash)(                   \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * new,                  \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * old                   \
+    void rwlj_map_proc_concat(type_name, rehash)(                              \
+        rwlj_concat_(rwljMap, Type_Name) * new,                                \
+        rwlj_concat_(rwljMap, Type_Name) * old                                 \
     )                                                                          \
     {                                                                          \
         if (new == NULL || old == NULL) {                                      \
@@ -970,7 +954,7 @@ RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
         }                                                                      \
                                                                                \
         for (isize i = 1; i < old->entries.len; i += 1) {                      \
-            rwlj_map_concat(rwljEntry, Key_Name, Value_Name) old_entry =       \
+            rwlj_concat_(rwljEntry, Type_Name) old_entry =                     \
                 old->entries.data[i];                                          \
             u64 slot = old_entry.hash % cast(u64) old->hashes.len;             \
             isize idx = old->hashes.data[slot];                                \
@@ -988,7 +972,7 @@ RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
                 continue;                                                      \
             }                                                                  \
                                                                                \
-            rwlj_map_concat(rwljEntry, Key_Name, Value_Name) *new_entry =      \
+            rwlj_concat_(rwljEntry, Type_Name) *new_entry =                    \
                 &new->entries.data[new_idx];                                   \
             while (new_entry->next != 0) {                                     \
                 new_entry = &new->entries.data[new_entry->next];               \
@@ -998,13 +982,11 @@ RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
         }                                                                      \
     }                                                                          \
                                                                                \
-    bool rwlj_map_proc_concat(key_name, value_name, reserve)(                  \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map,                  \
-        isize new_capacity                                                     \
+    bool rwlj_map_proc_concat(type_name, reserve)(                             \
+        rwlj_concat_(rwljMap, Type_Name) * map, isize new_capacity             \
     );                                                                         \
-    bool rwlj_map_proc_concat(key_name, value_name, reserve)(                  \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map,                  \
-        isize new_capacity                                                     \
+    bool rwlj_map_proc_concat(type_name, reserve)(                             \
+        rwlj_concat_(rwljMap, Type_Name) * map, isize new_capacity             \
     )                                                                          \
     {                                                                          \
         if (map == NULL || map->arena == NULL ||                               \
@@ -1012,37 +994,37 @@ RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
             return false;                                                      \
         }                                                                      \
                                                                                \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) new_map = { 0 };        \
-        bool ok = rwlj_map_proc_concat(key_name, value_name, init_reserve)(    \
-            &new_map, map->hash_proc, new_capacity, map->arena                 \
+        rwlj_concat_(rwljMap, Type_Name) new_map = { 0 };                      \
+        bool ok = rwlj_map_proc_concat(type_name, init_reserve)(               \
+            &new_map, new_capacity, map->proc, map->arena                      \
         );                                                                     \
         if (!ok) {                                                             \
             return false;                                                      \
         }                                                                      \
                                                                                \
-        rwlj_map_proc_concat(key_name, value_name, rehash)(&new_map, map);     \
+        rwlj_map_proc_concat(type_name, rehash)(&new_map, map);                \
         *map = new_map;                                                        \
                                                                                \
         return true;                                                           \
     }                                                                          \
                                                                                \
-    bool rwlj_map_proc_concat(key_name, value_name, grow)(                     \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map                   \
+    bool rwlj_map_proc_concat(type_name, grow)(                                \
+        rwlj_concat_(rwljMap, Type_Name) * map                                 \
     );                                                                         \
-    bool rwlj_map_proc_concat(key_name, value_name, grow)(                     \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map                   \
+    bool rwlj_map_proc_concat(type_name, grow)(                                \
+        rwlj_concat_(rwljMap, Type_Name) * map                                 \
     )                                                                          \
     {                                                                          \
-        return rwlj_map_proc_concat(key_name, value_name, reserve)(            \
+        return rwlj_map_proc_concat(type_name, reserve)(                       \
             map, RWLJ_GROW_FORMULA(map->capacity)                              \
         );                                                                     \
     }                                                                          \
                                                                                \
-    bool rwlj_map_proc_concat(key_name, value_name, is_full)(                  \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map                   \
+    bool rwlj_map_proc_concat(type_name, is_full)(                             \
+        rwlj_concat_(rwljMap, Type_Name) * map                                 \
     );                                                                         \
-    bool rwlj_map_proc_concat(key_name, value_name, is_full)(                  \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map                   \
+    bool rwlj_map_proc_concat(type_name, is_full)(                             \
+        rwlj_concat_(rwljMap, Type_Name) * map                                 \
     )                                                                          \
     {                                                                          \
         return cast(isize)(                                                    \
@@ -1050,39 +1032,41 @@ RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
                ) < map->entries.len;                                           \
     }                                                                          \
                                                                                \
-    bool rwlj_map_proc_concat(key_name, value_name, set)(                      \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map,                  \
-        Key_T key,                                                             \
-        Value_T value                                                          \
+    bool rwlj_map_proc_concat(type_name, set)(                                 \
+        rwlj_concat_(rwljMap, Type_Name) * map, Key_T key, Value_T value       \
     );                                                                         \
-    bool rwlj_map_proc_concat(key_name, value_name, set)(                      \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map,                  \
-        Key_T key,                                                             \
-        Value_T value                                                          \
+    bool rwlj_map_proc_concat(type_name, set)(                                 \
+        rwlj_concat_(rwljMap, Type_Name) * map, Key_T key, Value_T value       \
     )                                                                          \
     {                                                                          \
         if (map == NULL) {                                                     \
             return false;                                                      \
         }                                                                      \
                                                                                \
-        if (rwlj_map_proc_concat(key_name, value_name, is_full)(map)) {        \
-            bool ok = rwlj_map_proc_concat(key_name, value_name, grow)(map);   \
+        if (rwlj_map_proc_concat(type_name, is_full)(map)) {                   \
+            bool ok = rwlj_map_proc_concat(type_name, grow)(map);              \
             if (!ok) {                                                         \
                 return false;                                                  \
             }                                                                  \
         }                                                                      \
                                                                                \
-        u64 hash = map->hash_proc(&key, cast(usize) rwlj_size_of(key));        \
+        u64 hash = map->proc(RWLJ_MAP_PROC_OP_HASH, &key, NULL, sizeof(key));  \
         u64 slot = hash % cast(u64) map->hashes.len;                           \
         isize idx = map->hashes.data[slot];                                    \
                                                                                \
         if (idx == 0) {                                                        \
             map->hashes.data[slot] = map->entries.len;                         \
         } else {                                                               \
-            rwlj_map_concat(rwljEntry, Key_Name, Value_Name) *prev_entry =     \
+            rwlj_concat_(rwljEntry, Type_Name) *prev_entry =                   \
                 &map->entries.data[idx];                                       \
             while (true) {                                                     \
-                if (hash == prev_entry->hash) {                                \
+                bool are_equal = map->proc(                                    \
+                    RWLJ_MAP_PROC_OP_COMPARE,                                  \
+                    &key,                                                      \
+                    &prev_entry->key,                                          \
+                    sizeof(key)                                                \
+                );                                                             \
+                if (are_equal) {                                               \
                     prev_entry->value = value;                                 \
                                                                                \
                     return true;                                               \
@@ -1095,7 +1079,7 @@ RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
             prev_entry->next = map->entries.len;                               \
         }                                                                      \
                                                                                \
-        rwlj_map_concat(rwljEntry, Key_Name, Value_Name) entry = {             \
+        rwlj_concat_(rwljEntry, Type_Name) entry = {                           \
             .hash = hash,                                                      \
             .key = key,                                                        \
             .value = value,                                                    \
@@ -1105,29 +1089,27 @@ RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
         return true;                                                           \
     }                                                                          \
                                                                                \
-    Value_T rwlj_map_proc_concat(key_name, value_name, get)(                   \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map,                  \
-        Key_T key,                                                             \
-        bool *ok                                                               \
+    Value_T rwlj_map_proc_concat(type_name, get)(                              \
+        rwlj_concat_(rwljMap, Type_Name) * map, Key_T key, bool *ok            \
     );                                                                         \
-    Value_T rwlj_map_proc_concat(key_name, value_name, get)(                   \
-        rwlj_map_concat(rwljMap, Key_Name, Value_Name) * map,                  \
-        Key_T key,                                                             \
-        bool *ok                                                               \
+    Value_T rwlj_map_proc_concat(type_name, get)(                              \
+        rwlj_concat_(rwljMap, Type_Name) * map, Key_T key, bool *ok            \
     )                                                                          \
     {                                                                          \
         rwlj_assert(map != NULL);                                              \
                                                                                \
         bool _ok = true;                                                       \
-        u64 hash = map->hash_proc(&key, rwlj_size_of(key));                    \
+        u64 hash = map->proc(RWLJ_MAP_PROC_OP_HASH, &key, NULL, sizeof(key));  \
         u64 slot = hash % cast(u64) map->hashes.len;                           \
         isize idx = map->hashes.data[slot];                                    \
                                                                                \
         bool found = false;                                                    \
-        rwlj_map_concat(rwljEntry, Key_Name, Value_Name) entry =               \
-            map->entries.data[idx];                                            \
+        rwlj_concat_(rwljEntry, Type_Name) entry = map->entries.data[idx];     \
         while (true) {                                                         \
-            if (hash == entry.hash) {                                          \
+            bool are_equal = map->proc(                                        \
+                RWLJ_MAP_PROC_OP_COMPARE, &key, &entry.key, sizeof(key)        \
+            );                                                                 \
+            if (are_equal) {                                                   \
                 found = true;                                                  \
                                                                                \
                 break;                                                         \
@@ -1157,20 +1139,15 @@ RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
 #define RWLJ_COMPARE_PROC(proc) b32 proc(void const *a, void const *b)
 typedef RWLJ_COMPARE_PROC(rwljCompare_Proc);
 
-void
-rwlj_sort(void *data, isize len, isize elem_size, rwljMap_Compare_Proc proc);
+void rwlj_sort(void *data, isize len, isize elem_size, rwljCompare_Proc proc);
 void rwlj_insertion_sort(
     void *data,
     isize len,
     isize elem_size,
-    rwljMap_Compare_Proc proc
+    rwljCompare_Proc proc
 );
-void rwlj_quick_sort(
-    void *data,
-    isize len,
-    isize elem_size,
-    rwljMap_Compare_Proc proc
-);
+void
+rwlj_quick_sort(void *data, isize len, isize elem_size, rwljCompare_Proc proc);
 
 /*
  *  String Type
@@ -1746,7 +1723,7 @@ rwljString rwlj_string_reverse(rwljString s, rwljArena *arena);
 // C string procedures
 
 char *rwlj_cstring_from_string(rwljString s, rwljArena *arena);
-isize rwlj_cstring_len(const char *string, isize max_len);
+isize rwlj_cstring_len(const char *s, isize max_len);
 
 isize __rwlj_cstring_compare(
     char const *a,
@@ -1912,7 +1889,7 @@ rwlj_memory_swap(void *a, void *b, usize size)
         rwlj_swap(u32, *cast(u32 *) a, *cast(u32 *) b);
     } else if (size == 8) {
         rwlj_swap(u64, *cast(u64 *) a, *cast(u64 *) b);
-    } else if (size < rwlj_size_of(u64)) {
+    } else if (size < sizeof(u64)) {
         u8 tmp[8] = { 0 };
         rwlj_memory_copy(tmp, a, size);
         rwlj_memory_copy(a, b, size);
@@ -1986,7 +1963,7 @@ rwlj_classify(f64 f)
 // TODO: Port some sorting algorithm later (libc ones suck)
 
 void
-rwlj_sort(void *data, isize len, isize size, rwljMap_Compare_Proc proc)
+rwlj_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
 {
     if (data == NULL || len <= 1 || size == 0 || proc == NULL) {
         return;
@@ -1999,12 +1976,7 @@ rwlj_sort(void *data, isize len, isize size, rwljMap_Compare_Proc proc)
 }
 
 void
-rwlj_insertion_sort(
-    void *data,
-    isize len,
-    isize size,
-    rwljMap_Compare_Proc proc
-)
+rwlj_insertion_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
 {
     if (data == NULL || len <= 1 || size == 0 || proc == NULL) {
         return;
@@ -2023,7 +1995,7 @@ rwlj_insertion_sort(
 }
 
 void
-rwlj_quick_sort(void *data, isize len, isize size, rwljMap_Compare_Proc proc)
+rwlj_quick_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
 {
     return qsort(data, cast(usize) len, cast(usize) size, proc);
 }
@@ -2562,16 +2534,16 @@ __rwlj_array_resize(rwljArray_I64 *array, isize new_capacity)
 // hashing
 
 u64
-rwlj_murmur_hash_64_seed(void const *data_, usize len, u64 seed)
+rwlj_murmur_hash_64_seed(void const *data_, usize size, u64 seed)
 {
     u64 const m = 0xc6a4a7935bd1e995ULL;
     i32 const r = 47;
 
-    u64 h = seed ^ (len * m);
+    u64 h = seed ^ (size * m);
 
     u64 const *data = cast(u64 const *) data_;
     u8 const *data2 = cast(u8 const *) data_;
-    u64 const *end = data + (len / 8);
+    u64 const *end = data + (size / 8);
 
     while (data != end) {
         u64 k = *data++;
@@ -2584,7 +2556,7 @@ rwlj_murmur_hash_64_seed(void const *data_, usize len, u64 seed)
         h *= m;
     }
 
-    switch (len & 7) {
+    switch (size & 7) {
     case 7:
         h ^= cast(u64)(data2[6]) << 48;
         // fallthrough
@@ -2616,81 +2588,89 @@ rwlj_murmur_hash_64_seed(void const *data_, usize len, u64 seed)
 }
 
 u64
-rwlj_murmur_hash_64(void const *data, usize len)
+rwlj_murmur_hash_64(void const *data, usize size)
 {
-    return rwlj_murmur_hash_64_seed(data, len, RWLJ_MURMUR_DEFAULT_SEED);
+    return rwlj_murmur_hash_64_seed(data, size, RWLJ_MURMUR_DEFAULT_SEED);
 }
 
-RWLJ_MAP_HASH_PROC(rwlj_map_hash_mem)
+RWLJ_MAP_PROC(rwlj_map_proc_mem)
 {
-    u64 hash = 0;
-    if (data != NULL) {
-        u8 *mem = data;
-        hash = rwlj_murmur_hash_64(mem, len);
+    u64 res = 0;
+    switch (cast(enum rwljMap_Proc_Op) op) {
+    default:
+        rwlj_not_implemented();
+    case RWLJ_MAP_PROC_OP_HASH:
+        if (a != NULL) {
+            u8 *mem = cast(u8 *) a;
+            res = rwlj_murmur_hash_64(mem, size);
+        }
+
+        break;
+    case RWLJ_MAP_PROC_OP_COMPARE:
+        if (a != NULL && b != NULL) {
+            res = !rwlj_memory_compare(a, b, size);
+        }
+
+        break;
     }
 
-    return hash;
+    return res;
 }
 
-RWLJ_MAP_HASH_PROC(rwlj_map_hash_string)
+RWLJ_MAP_PROC(rwlj_map_proc_string)
 {
-    u64 hash = 0;
-    if (data != NULL) {
-        rwljString *s = data;
-        rwlj_unused(len);
-        hash = rwlj_murmur_hash_64(s->data, cast(usize) s->len);
+    rwlj_unused(size);
+
+    u64 res = 0;
+    switch (cast(enum rwljMap_Proc_Op) op) {
+    default:
+        rwlj_not_implemented();
+    case RWLJ_MAP_PROC_OP_HASH:
+        if (a != NULL) {
+            rwljString *s = cast(rwljString *) a;
+            res = rwlj_murmur_hash_64(s->data, cast(usize) s->len);
+        }
+
+        break;
+    case RWLJ_MAP_PROC_OP_COMPARE:
+        if (a != NULL && b != NULL) {
+            rwljString *as = cast(rwljString *) a;
+            rwljString *bs = cast(rwljString *) b;
+            res = rwlj_string_are_equal(*as, *bs);
+        }
+
+        break;
     }
 
-    return hash;
+    return res;
 }
 
-// TODO: Remove the hardcoded limit and make it caller suppliable
-RWLJ_MAP_HASH_PROC(rwlj_map_hash_cstring)
+RWLJ_MAP_PROC(rwlj_map_proc_cstring)
 {
-    u64 hash = 0;
-    if (data != NULL) {
-        char *s = *cast(char **) data;
-        rwlj_unused(len);
-        hash = rwlj_murmur_hash_64(s, cast(usize) rwlj_cstring_len(s, 1024));
+    rwlj_unused(size);
+
+    u64 res = 0;
+    switch (cast(enum rwljMap_Proc_Op) op) {
+    default:
+        rwlj_not_implemented();
+    case RWLJ_MAP_PROC_OP_HASH:
+        if (a != NULL) {
+            char *s = *cast(char **) a;
+            res = rwlj_murmur_hash_64(s, cast(usize) rwlj_cstring_len(s, -1));
+        }
+
+        break;
+    case RWLJ_MAP_PROC_OP_COMPARE:
+        if (a != NULL && b != NULL) {
+            char *as = *cast(char **) a;
+            char *bs = *cast(char **) b;
+            res = rwlj_cstring_are_equal(as, bs, 0);
+        }
+
+        break;
     }
 
-    return hash;
-}
-
-RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_mem)
-{
-    bool are_equal = false;
-    if (x != NULL && y != NULL) {
-        are_equal = !!rwlj_memory_compare(x, y, len);
-    }
-
-    return are_equal;
-}
-
-RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_string)
-{
-    rwlj_unused(len);
-    bool are_equal = false;
-    if (x != NULL && y != NULL) {
-        rwljString *xs = cast(rwljString *) x;
-        rwljString *ys = cast(rwljString *) y;
-        are_equal = rwlj_string_are_equal(*xs, *ys);
-    }
-
-    return are_equal;
-}
-
-RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring)
-{
-    rwlj_unused(len);
-    bool are_equal = false;
-    if (x != NULL && y != NULL) {
-        char *xs = *cast(char **) x;
-        char *ys = *cast(char **) y;
-        are_equal = rwlj_cstring_are_equal(xs, ys, 0);
-    }
-
-    return are_equal;
+    return res;
 }
 
 /*
@@ -4644,7 +4624,7 @@ __rwlj_string_split(
 rwljString
 rwlj_string_clone(rwljString s, rwljArena *arena)
 {
-    rwljString cloned = rwlj_arena_alloc_slice(arena, s.len);
+    rwljString cloned = rwlj_arena_alloc_slice(arena, s.len, char);
     if (cloned.data == NULL || s.data == NULL) {
         return cloned;
     }
@@ -4657,7 +4637,7 @@ rwlj_string_clone(rwljString s, rwljArena *arena)
 rwljString
 rwlj_string_concatenate(rwljString a, rwljString b, rwljArena *arena)
 {
-    rwljSlice_U8 buf = rwlj_arena_alloc_slice(arena, a.len + b.len);
+    rwljSlice_U8 buf = rwlj_arena_alloc_slice(arena, a.len + b.len, u8);
     if (buf.data == NULL) {
         return STRING("");
     }
@@ -4692,21 +4672,22 @@ rwlj_string_reverse(rwljString s, rwljArena *arena)
 char *
 rwlj_cstring_from_string(rwljString s, rwljArena *arena)
 {
-    rwljSlice_U8 buf = rwlj_arena_alloc_slice(arena, cast(isize) s.len + 1);
+    rwljSlice_U8 buf = rwlj_arena_alloc_slice(arena, cast(isize) s.len + 1, u8);
     rwlj_memory_copy(buf.data, s.data, cast(usize) s.len);
 
     return cast(char *) buf.data;
 }
 
 isize
-rwlj_cstring_len(char const *string, isize max_len)
+rwlj_cstring_len(char const *s, isize max_len)
 {
-    char *s = cast(char *) string;
-    isize len = 0;
+    if (max_len == -1) {
+        max_len = RWLJ_I64_MAX;
+    }
 
-    while (s[0] && len < max_len) {
-        len += 1;
-        s = &s[1];
+    isize len = 0;
+    for (; s[len] && len < max_len; len += 1) {
+        rwlj_no_op();
     }
 
     return len;
@@ -4720,6 +4701,10 @@ __rwlj_cstring_compare(
     bool sensitive
 )
 {
+    if (max_len == -1) {
+        max_len = RWLJ_I64_MAX;
+    }
+
     for (isize i = 0; i < max_len && a[i] && b[i] && sensitive; i += 1) {
         char x = a[i];
         char y = b[i];
