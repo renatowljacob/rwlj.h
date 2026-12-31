@@ -829,13 +829,19 @@ u64 rwlj_murmur_hash_64(void const *data, usize len);
     rwlj_map_##key_name##_##value_name##_##proc
 
 #define RWLJ_MAP_HASH_PROC(proc) u64 proc(void *data, usize len)
-typedef RWLJ_MAP_HASH_PROC(rwljHash_Proc);
+typedef RWLJ_MAP_HASH_PROC(rwljMap_Hash_Proc);
+
+#define RWLJ_MAP_COMPARE_PROC(proc) bool proc(void *x, void *y, usize len)
+typedef RWLJ_MAP_COMPARE_PROC(rwljMap_Compare_Proc);
 
 // Default key hashing procedures
+RWLJ_MAP_HASH_PROC(rwlj_map_hash_mem);
 RWLJ_MAP_HASH_PROC(rwlj_map_hash_string);
 RWLJ_MAP_HASH_PROC(rwlj_map_hash_cstring);
-RWLJ_MAP_HASH_PROC(rwlj_map_hash_i64);
-RWLJ_MAP_HASH_PROC(rwlj_map_hash_u64);
+
+RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_mem);
+RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_string);
+RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring);
 
 #define GENERIC_MAP(                                                           \
     Key_T, Key_Name, key_name, Value_T, Value_Name, value_name                 \
@@ -1151,15 +1157,20 @@ RWLJ_MAP_HASH_PROC(rwlj_map_hash_u64);
 #define RWLJ_COMPARE_PROC(proc) b32 proc(void const *a, void const *b)
 typedef RWLJ_COMPARE_PROC(rwljCompare_Proc);
 
-void rwlj_sort(void *data, isize len, isize elem_size, rwljCompare_Proc proc);
+void
+rwlj_sort(void *data, isize len, isize elem_size, rwljMap_Compare_Proc proc);
 void rwlj_insertion_sort(
     void *data,
     isize len,
     isize elem_size,
-    rwljCompare_Proc proc
+    rwljMap_Compare_Proc proc
 );
-void
-rwlj_quick_sort(void *data, isize len, isize elem_size, rwljCompare_Proc proc);
+void rwlj_quick_sort(
+    void *data,
+    isize len,
+    isize elem_size,
+    rwljMap_Compare_Proc proc
+);
 
 /*
  *  String Type
@@ -1737,6 +1748,28 @@ rwljString rwlj_string_reverse(rwljString s, rwljArena *arena);
 char *rwlj_cstring_from_string(rwljString s, rwljArena *arena);
 isize rwlj_cstring_len(const char *string, isize max_len);
 
+isize __rwlj_cstring_compare(
+    char const *a,
+    char const *b,
+    isize max_len,
+    bool sensitive
+);
+#define rwlj_cstring_compare(a, b, max_len)                                    \
+    __rwlj_cstring_compare(a, b, max_len, true)
+#define rwlj_cstring_compare_insensitive(a, b, max_len)                        \
+    __rwlj_cstring_compare(a, b, max_len, false)
+
+bool __rwlj_cstring_are_equal(
+    char const *a,
+    char const *b,
+    isize max_len,
+    bool sensitive
+);
+#define rwlj_cstring_are_equal(a, b, max_len)                                  \
+    __rwlj_cstring_are_equal(a, b, max_len, true)
+#define rwlj_cstring_are_equal_insensitive(a, b, max_len)                      \
+    __rwlj_cstring_are_equal(a, b, max_len, false)
+
 // Conversion procedures
 
 isize rwlj_conv_string_from_i64(rwljSlice_U8 buf, i64 number);
@@ -1953,7 +1986,7 @@ rwlj_classify(f64 f)
 // TODO: Port some sorting algorithm later (libc ones suck)
 
 void
-rwlj_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
+rwlj_sort(void *data, isize len, isize size, rwljMap_Compare_Proc proc)
 {
     if (data == NULL || len <= 1 || size == 0 || proc == NULL) {
         return;
@@ -1966,7 +1999,12 @@ rwlj_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
 }
 
 void
-rwlj_insertion_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
+rwlj_insertion_sort(
+    void *data,
+    isize len,
+    isize size,
+    rwljMap_Compare_Proc proc
+)
 {
     if (data == NULL || len <= 1 || size == 0 || proc == NULL) {
         return;
@@ -1985,7 +2023,7 @@ rwlj_insertion_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
 }
 
 void
-rwlj_quick_sort(void *data, isize len, isize size, rwljCompare_Proc proc)
+rwlj_quick_sort(void *data, isize len, isize size, rwljMap_Compare_Proc proc)
 {
     return qsort(data, cast(usize) len, cast(usize) size, proc);
 }
@@ -2583,6 +2621,17 @@ rwlj_murmur_hash_64(void const *data, usize len)
     return rwlj_murmur_hash_64_seed(data, len, RWLJ_MURMUR_DEFAULT_SEED);
 }
 
+RWLJ_MAP_HASH_PROC(rwlj_map_hash_mem)
+{
+    u64 hash = 0;
+    if (data != NULL) {
+        u8 *mem = data;
+        hash = rwlj_murmur_hash_64(mem, len);
+    }
+
+    return hash;
+}
+
 RWLJ_MAP_HASH_PROC(rwlj_map_hash_string)
 {
     u64 hash = 0;
@@ -2600,7 +2649,7 @@ RWLJ_MAP_HASH_PROC(rwlj_map_hash_cstring)
 {
     u64 hash = 0;
     if (data != NULL) {
-        char *s = *(cast(char **) data);
+        char *s = *cast(char **) data;
         rwlj_unused(len);
         hash = rwlj_murmur_hash_64(s, cast(usize) rwlj_cstring_len(s, 1024));
     }
@@ -2608,28 +2657,40 @@ RWLJ_MAP_HASH_PROC(rwlj_map_hash_cstring)
     return hash;
 }
 
-// NOTE: Not big-endian foolproof
-RWLJ_MAP_HASH_PROC(rwlj_map_hash_i64)
+RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_mem)
 {
-    u64 hash = 0;
-    if (data != NULL) {
-        i64 *n = data;
-        hash = rwlj_murmur_hash_64(n, len);
+    bool are_equal = false;
+    if (x != NULL && y != NULL) {
+        are_equal = !!rwlj_memory_compare(x, y, len);
     }
 
-    return hash;
+    return are_equal;
 }
 
-// TODO: Not big-endian foolproof
-RWLJ_MAP_HASH_PROC(rwlj_map_hash_u64)
+RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_string)
 {
-    u64 hash = 0;
-    if (data != NULL) {
-        u64 *n = data;
-        hash = rwlj_murmur_hash_64(n, len);
+    rwlj_unused(len);
+    bool are_equal = false;
+    if (x != NULL && y != NULL) {
+        rwljString *xs = cast(rwljString *) x;
+        rwljString *ys = cast(rwljString *) y;
+        are_equal = rwlj_string_are_equal(*xs, *ys);
     }
 
-    return hash;
+    return are_equal;
+}
+
+RWLJ_MAP_COMPARE_PROC(rwlj_map_compare_cstring)
+{
+    rwlj_unused(len);
+    bool are_equal = false;
+    if (x != NULL && y != NULL) {
+        char *xs = *cast(char **) x;
+        char *ys = *cast(char **) y;
+        are_equal = rwlj_cstring_are_equal(xs, ys, 0);
+    }
+
+    return are_equal;
 }
 
 /*
@@ -4430,21 +4491,9 @@ rwlj_string_write(rwljSlice_U8 buf, rwljString str)
     return len;
 }
 
-#define RWLJ_STRING_COMPARE_SENTINEL cast(isize) rwlj_bit(8)
 bsize
 __rwlj_string_compare(rwljString a, rwljString b, bool sensitive)
 {
-    if (a.len <= 0 || b.len <= 0) {
-        isize ret = 0;
-        if (a.len <= 0) {
-            ret += RWLJ_STRING_COMPARE_SENTINEL;
-        }
-        if (b.len <= 0) {
-            ret -= RWLJ_STRING_COMPARE_SENTINEL;
-        }
-        return ret;
-    }
-
     for (isize i = 0; i < a.len && i < b.len && sensitive; i += 1) {
         char x = a.data[i];
         char y = b.data[i];
@@ -4466,11 +4515,7 @@ __rwlj_string_compare(rwljString a, rwljString b, bool sensitive)
 bool
 __rwlj_string_are_equal(rwljString a, rwljString b, bool sensitive)
 {
-    if (a.len != b.len || (__rwlj_string_compare(a, b, sensitive))) {
-        return false;
-    }
-
-    return true;
+    return !(a.len != b.len || (__rwlj_string_compare(a, b, sensitive)));
 }
 
 bool
@@ -4665,6 +4710,43 @@ rwlj_cstring_len(char const *string, isize max_len)
     }
 
     return len;
+}
+
+isize
+__rwlj_cstring_compare(
+    char const *a,
+    char const *b,
+    isize max_len,
+    bool sensitive
+)
+{
+    for (isize i = 0; i < max_len && a[i] && b[i] && sensitive; i += 1) {
+        char x = a[i];
+        char y = b[i];
+        if (x != y) {
+            return x - y;
+        }
+    }
+    for (isize i = 0; i < max_len && a[i] && b[i] && !sensitive; i += 1) {
+        char x = rwlj_to_lower(a[i]);
+        char y = rwlj_to_lower(b[i]);
+        if (x != y) {
+            return x - y;
+        }
+    }
+
+    return 0;
+}
+
+bool
+__rwlj_cstring_are_equal(
+    char const *a,
+    char const *b,
+    isize max_len,
+    bool sensitive
+)
+{
+    return !__rwlj_cstring_compare(a, b, max_len, sensitive);
 }
 
 // Conversion procudures
