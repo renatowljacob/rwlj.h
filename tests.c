@@ -12,6 +12,9 @@
 #define RWLJ_IMPLEMENTATION
 #include "rwlj.h"
 
+GENERIC_MAP(u64, u64, U64_U64, u64_u64);
+GENERIC_MAP(char *, u64, CString_U64, cstring_u64);
+
 // The dumbest tests you'll ever gonna see
 
 typedef void (*rwljTest_Proc)(void);
@@ -3509,6 +3512,174 @@ test_file(void)
     rwlj_file_delete(rwlj_file_test_path);
 }
 
+void
+test_map(void)
+{
+    DESCRIBE("rwljMap tests");
+
+    TEST("Hash helpers produce stable hashes")
+    {
+        rwljString string_key = STRING("map key");
+        char *cstring_key = "map key";
+        i64 signed_key = -42;
+        u64 unsigned_key = 42;
+
+        rwlj_testing_expect_value(
+            rwlj_map_proc_string(
+                RWLJ_MAP_PROC_OP_HASH, &string_key, NULL, sizeof(string_key)
+            ),
+            rwlj_map_proc_string(
+                RWLJ_MAP_PROC_OP_HASH, &string_key, NULL, sizeof(string_key)
+            )
+        );
+        rwlj_testing_expect_value(
+            rwlj_map_proc_cstring(
+                RWLJ_MAP_PROC_OP_HASH, &cstring_key, NULL, sizeof(cstring_key)
+            ),
+            rwlj_map_proc_cstring(
+                RWLJ_MAP_PROC_OP_HASH, &cstring_key, NULL, sizeof(cstring_key)
+            )
+        );
+        rwlj_testing_expect_value(
+            rwlj_map_proc_mem(
+                RWLJ_MAP_PROC_OP_HASH, &signed_key, NULL, sizeof(signed_key)
+            ),
+            rwlj_map_proc_mem(
+                RWLJ_MAP_PROC_OP_HASH, &signed_key, NULL, sizeof(signed_key)
+            )
+        );
+        rwlj_testing_expect_value(
+            rwlj_map_proc_mem(
+                RWLJ_MAP_PROC_OP_HASH, &unsigned_key, NULL, sizeof(unsigned_key)
+            ),
+            rwlj_map_proc_mem(
+                RWLJ_MAP_PROC_OP_HASH, &unsigned_key, NULL, sizeof(unsigned_key)
+            )
+        );
+    }
+
+    rwljArena arena = { 0 };
+    rwlj_arena_init(&arena, RWLJ_ARENA_STATIC);
+    rwljArena_Temp temp = rwlj_arena_temp_begin(&arena);
+
+    TEST("Initializes and uses a generated map")
+    {
+        rwljMap_U64_U64 map = { 0 };
+        rwlj_testing_expect(
+            rwlj_map_u64_u64_init_reserve(&map, 8, rwlj_map_proc_mem, &arena)
+        );
+        rwlj_testing_expect(!rwlj_map_u64_u64_is_full(&map));
+        rwlj_testing_expect(rwlj_map_u64_u64_set(&map, 1, 10));
+        rwlj_testing_expect(rwlj_map_u64_u64_set(&map, 2, 20));
+        rwlj_testing_expect(rwlj_map_u64_u64_set(&map, 1, 11));
+
+        bool ok = false;
+        rwlj_testing_expect_value(rwlj_map_u64_u64_get(&map, 1, &ok), 11);
+        rwlj_testing_expect(ok);
+        rwlj_testing_expect_value(rwlj_map_u64_u64_get(&map, 2, &ok), 20);
+        rwlj_testing_expect(ok);
+        rwlj_testing_expect_value(rwlj_map_u64_u64_get(&map, 3, &ok), 0);
+        rwlj_testing_expect(!ok);
+    }
+
+    TEST("Initializes with default capacity and grows")
+    {
+        rwljMap_U64_U64 map = { 0 };
+        rwlj_testing_expect(
+            rwlj_map_u64_u64_init(&map, rwlj_map_proc_mem, &arena)
+        );
+        isize initial_capacity = map.capacity;
+        rwlj_testing_expect(rwlj_map_u64_u64_grow(&map));
+        rwlj_testing_expect(map.capacity > initial_capacity);
+    }
+
+    TEST("Reserves capacity and rehashes existing entries")
+    {
+        rwljMap_U64_U64 old_map = { 0 };
+        rwljMap_U64_U64 new_map = { 0 };
+        rwlj_testing_expect(rwlj_map_u64_u64_init_reserve(
+            &old_map, 8, rwlj_map_proc_mem, &arena
+        ));
+        rwlj_testing_expect(rwlj_map_u64_u64_set(&old_map, 11, 110));
+        rwlj_testing_expect(rwlj_map_u64_u64_set(&old_map, 22, 220));
+        rwlj_testing_expect(rwlj_map_u64_u64_reserve(&old_map, 16));
+        rwlj_testing_expect_value(old_map.capacity, 16);
+
+        rwlj_testing_expect(
+            rwlj_map_u64_u64_init_reserve(&new_map, 16, old_map.proc, &arena)
+        );
+        rwlj_map_u64_u64_rehash(&new_map, &old_map);
+
+        bool ok = false;
+        rwlj_testing_expect_value(rwlj_map_u64_u64_get(&new_map, 11, &ok), 110);
+        rwlj_testing_expect(ok);
+        rwlj_testing_expect_value(rwlj_map_u64_u64_get(&new_map, 22, &ok), 220);
+        rwlj_testing_expect(ok);
+    }
+
+    TEST("Uses the cstring hash helper for generated maps")
+    {
+        rwljMap_CString_U64 map = { 0 };
+        rwlj_testing_expect(
+            rwlj_map_cstring_u64_init(&map, rwlj_map_proc_cstring, &arena)
+        );
+        char *key = "hello";
+        rwlj_testing_expect(rwlj_map_cstring_u64_set(&map, key, 123));
+
+        bool ok = false;
+        rwlj_testing_expect_value(
+            rwlj_map_cstring_u64_get(&map, key, &ok), 123
+        );
+        rwlj_testing_expect(ok);
+    }
+
+    rwlj_arena_temp_end(temp);
+
+    TEST("Inserts and retrieves various elements from map")
+    {
+        typedef struct rwljMap_Test {
+            u64 hash;
+            u64 key;
+            u64 value;
+        } rwljMap_Test;
+
+        rwljMap_Test entries[128] = { 0 };
+
+        for (isize i = 0, n = rwlj_count_of(entries); i < n; i += 1) {
+            entries[i].key = cast(u64) i;
+            entries[i].value = cast(u64) i;
+            entries[i].hash = rwlj_map_proc_mem(
+                RWLJ_MAP_PROC_OP_HASH,
+                &entries[i].key,
+                NULL,
+                sizeof(entries[i].key)
+            );
+        }
+
+        rwljMap_U64_U64 map = { 0 };
+        rwlj_testing_expect(
+            rwlj_map_u64_u64_init(&map, rwlj_map_proc_mem, &arena)
+        );
+
+        for (isize i = 0, n = rwlj_count_of(entries); i < n; i += 1) {
+            rwlj_testing_expect(
+                rwlj_map_u64_u64_set(&map, entries[i].key, entries[i].value)
+            );
+        }
+
+        bool ok = false;
+        for (isize i = 0, n = rwlj_count_of(entries); i < n; i += 1) {
+            rwlj_testing_expect_value(
+                rwlj_map_u64_u64_get(&map, entries[i].key, &ok),
+                entries[i].value
+            );
+            rwlj_testing_expect(ok);
+        }
+    }
+
+    rwlj_arena_destroy(&arena);
+}
+
 // clang-format off
 rwljTest_Proc test_arr[] = {
     test_math,
@@ -3522,6 +3693,7 @@ rwljTest_Proc test_arr[] = {
     test_unicode,
     test_socket,
     test_file,
+    test_map,
 };
 // clang-format on
 
