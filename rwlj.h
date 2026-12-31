@@ -824,6 +824,7 @@ u64 rwlj_murmur_hash_64(void const *data, usize size);
 
 // TODO: Support double arenas
 
+// Snatched from Tsoding's map
 enum rwljMap_Proc_Op {
     RWLJ_MAP_PROC_OP_HASH,
     RWLJ_MAP_PROC_OP_COMPARE,
