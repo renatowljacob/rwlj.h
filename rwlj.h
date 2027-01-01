@@ -506,23 +506,19 @@ typedef struct rwljAllocator {
     rwljAllocator_Proc *proc;
 } rwljAllocator;
 
-void *rwlj_alloc_aligned(rwljAllocator *alloc, usize size, usize alignment);
-void *rwlj_alloc(rwljAllocator *alloc, usize size);
+void *rwlj_alloc_aligned(rwljAllocator alloc, usize size, usize alignment);
+void *rwlj_alloc(rwljAllocator alloc, usize size);
 void *rwlj_resize_aligned(
-    rwljAllocator *alloc,
+    rwljAllocator alloc,
     void *old_mem,
     usize old_size,
     usize new_size,
     usize alignment
 );
-void *rwlj_resize(
-    rwljAllocator *alloc,
-    void *old_mem,
-    usize old_size,
-    usize new_size
-);
-void rwlj_free(rwljAllocator *alloc, void *mem);
-void rwlj_free_all(rwljAllocator *alloc);
+void *
+rwlj_resize(rwljAllocator alloc, void *old_mem, usize old_size, usize new_size);
+void rwlj_free(rwljAllocator alloc, void *mem);
+void rwlj_free_all(rwljAllocator alloc);
 
 /* arena */
 
@@ -548,15 +544,6 @@ typedef struct rwljArena {
 #define RWLJ_DEFAULT_ARENA_GROWING_RESERVE_SIZE rwlj_mb(8)
 #define RWLJ_DEFAULT_ARENA_GROWING_COMMIT_SIZE  rwlj_mb(2)
 
-void __rwlj_arena_init(
-    rwljArena *arena,
-    rwljArena_Kind kind,
-    usize reserve_size,
-    usize commit_size,
-    void *backing_buf,
-    usize alignment
-);
-
 struct rwljArena_Opts {
     usize alignment;
     usize reserve_size;
@@ -571,15 +558,13 @@ void __rwlj_arena_init_opts(
     __rwlj_arena_init_opts(                                                    \
         (arena),                                                               \
         RWLJ_ARENA_GROWING,                                                    \
-        (struct rwljArena_Opts){ .alignment = RWLJ_DEFAULT_ALIGNMENT,          \
-                                 __VA_ARGS__ }                                 \
+        (struct rwljArena_Opts){ RWLJ_DEFAULT_ALIGNMENT, __VA_ARGS__ }         \
     )
 #define rwlj_arena_init_static(arena, ...)                                     \
     __rwlj_arena_init_opts(                                                    \
         (arena),                                                               \
         RWLJ_ARENA_STATIC,                                                     \
-        (struct rwljArena_Opts){ .alignment = RWLJ_DEFAULT_ALIGNMENT,          \
-                                 __VA_ARGS__ }                                 \
+        (struct rwljArena_Opts){ RWLJ_DEFAULT_ALIGNMENT, __VA_ARGS__ }         \
     )
 
 void
@@ -647,7 +632,7 @@ typedef isize rwljArray_Kind;
         isize len;                                                             \
         isize capacity;                                                        \
         rwljArray_Kind kind;                                                   \
-        rwljArena *arena;                                                      \
+        rwljAllocator allocator;                                               \
         usize item_size;                                                       \
     } rwlj_concat_(rwljArray, name);                                           \
     typedef struct rwlj_concat_(rwljSlice, name) {                             \
@@ -918,7 +903,7 @@ RWLJ_MAP_PROC(rwlj_map_proc_cstring);
     );                                                                         \
                                                                                \
     typedef struct rwlj_concat_(rwljMap, Type_Name) {                          \
-        rwljArena *arena;                                                      \
+        rwljAllocator allocator;                                               \
         isize capacity;                                                        \
         rwljSlice_Isize hashes;                                                \
         rwljMap_Proc *proc;                                                    \
@@ -1740,55 +1725,42 @@ rwljSocket_Error rwlj_socket_udp_close(rwljSocket_UDP socket);
 
 isize rwlj_string_write(rwljSlice_U8 buf, rwljString s);
 
-bsize __rwlj_string_compare(rwljString a, rwljString b, bool sensitive);
-#define rwlj_string_compare(a, b)             __rwlj_string_compare(a, b, true)
-#define rwlj_string_compare_insensitive(a, b) __rwlj_string_compare(a, b, false)
+bsize rwlj_string_compare(rwljString a, rwljString b);
+bsize rwlj_string_compare_insensitive(rwljString a, rwljString b);
 
-bool __rwlj_string_are_equal(rwljString a, rwljString b, bool sensitive);
-#define rwlj_string_are_equal(a, b) __rwlj_string_are_equal(a, b, true)
-#define rwlj_string_are_equal_insensitive(a, b)                                \
-    __rwlj_string_are_equal(a, b, false)
+bool rwlj_string_are_equal(rwljString a, rwljString b);
+bool rwlj_string_are_equal_insensitive(rwljString a, rwljString b);
 
-bool __rwlj_string_contains(rwljString s, rwljString substr, bool sensitive);
-#define rwlj_string_contains(s, substr) __rwlj_string_contains(s, substr, true)
-#define rwlj_string_contains_insensitive(s, substr)                            \
-    __rwlj_string_contains(s, substr, false)
+bool rwlj_string_contains_insensitive(rwljString s, rwljString substr);
+bool rwlj_string_contains(rwljString s, rwljString substr);
 
-isize __rwlj_string_index(rwljString s, rwljString substr, bool sensitive);
-#define rwlj_string_index(s, substr) __rwlj_string_index(s, substr, true)
-#define rwlj_string_index_insensitive(s, substr)                               \
-    __rwlj_string_index(s, substr, false)
+isize rwlj_string_index(rwljString s, rwljString substr);
+isize rwlj_string_index_insensitive(rwljString s, rwljString substr);
 
-isize __rwlj_string_last_index(rwljString s, rwljString substr, bool sensitive);
-#define rwlj_string_last_index(s, substr)                                      \
-    __rwlj_string_last_index(s, substr, true)
-#define rwlj_string_last_index_insensitive(s, substr)                          \
-    __rwlj_string_last_index(s, substr, false)
+isize rwlj_string_last_index(rwljString s, rwljString substr);
+isize rwlj_string_last_index_insensitive(rwljString s, rwljString substr);
 
-isize __rwlj_string_count(rwljString s, rwljString substr, bool sensitive);
-#define rwlj_string_count(s, substr) __rwlj_string_count(s, substr, true)
-#define rwlj_string_count_insensitive(s, substr)                               \
-    __rwlj_string_count(s, substr, false)
+isize rwlj_string_count(rwljString s, rwljString substr);
+isize rwlj_string_count_insensitive(rwljString s, rwljString substr);
 
-rwljSlice_String __rwlj_string_split(
+rwljSlice_String
+rwlj_string_split(rwljString s, rwljString sep, rwljAllocator alloc);
+rwljSlice_String rwlj_string_split_insensitive(
     rwljString s,
     rwljString sep,
-    rwljArena *arena,
-    bool sensitive
+    rwljAllocator alloc
 );
-#define rwlj_string_split(s, substr, arena)                                    \
-    __rwlj_string_split(s, substr, arena, true)
-#define rwlj_string_split_insensitive(s, substr, arena)                        \
-    __rwlj_string_split(s, substr, arena, false)
 
-rwljString rwlj_string_clone(rwljString s, rwljArena *arena);
+rwljString rwlj_string_clone(rwljString s, rwljAllocator alloc);
+
 rwljString
-rwlj_string_concatenate(rwljString a, rwljString b, rwljArena *arena);
-rwljString rwlj_string_reverse(rwljString s, rwljArena *arena);
+rwlj_string_concatenate(rwljString a, rwljString b, rwljAllocator alloc);
+
+rwljString rwlj_string_reverse(rwljString s, rwljAllocator alloc);
 
 // C string procedures
 
-char *rwlj_cstring_from_string(rwljString s, rwljArena *arena);
+char *rwlj_cstring_from_string(rwljString s, rwljAllocator alloc);
 isize rwlj_cstring_len(const char *s, isize max_len);
 
 isize __rwlj_cstring_compare(
@@ -1875,7 +1847,7 @@ typedef struct rwljString_Builder {
 void rwlj_string_builder_init(
     rwljString_Builder *sb,
     isize capacity,
-    rwljArena *arena
+    rwljAllocator alloc
 );
 rwljString rwlj_string_builder_write_i64(rwljString_Builder *sb, i64 number);
 rwljString
@@ -1889,7 +1861,8 @@ rwljString rwlj_string_builder_write_f64(
 rwljString
 rwlj_string_builder_write_string(rwljString_Builder *sb, rwljString s);
 rwljString rwlj_string_builder_to_string(rwljString_Builder *sb);
-rwljString rwlj_string_builder_clone(rwljString_Builder *sb, rwljArena *arena);
+rwljString
+rwlj_string_builder_clone(rwljString_Builder *sb, rwljAllocator alloc);
 void rwlj_string_builder_clear(rwljString_Builder *sb);
 
 rwljString rwlj_sbprintf(rwljString_Builder *sb, char const *fmt, ...);
@@ -2245,12 +2218,12 @@ rwlj_memory_buffer_alloc(rwljMemory_Buffer *m, usize size, usize alignment)
 /* allocator interface */
 
 void *
-rwlj_alloc_aligned(rwljAllocator *alloc, usize size, usize alignment)
+rwlj_alloc_aligned(rwljAllocator alloc, usize size, usize alignment)
 {
     void *mem = NULL;
-    if (alloc != NULL && alloc->proc != NULL) {
-        mem = alloc->proc(
-            alloc->data, RWLJ_ALLOCATION_TYPE_ALLOC, size, alignment, NULL, 0
+    if (alloc.proc != NULL) {
+        mem = alloc.proc(
+            alloc.data, RWLJ_ALLOCATION_TYPE_ALLOC, size, alignment, NULL, 0
         );
     }
 
@@ -2258,14 +2231,14 @@ rwlj_alloc_aligned(rwljAllocator *alloc, usize size, usize alignment)
 }
 
 void *
-rwlj_alloc(rwljAllocator *alloc, usize size)
+rwlj_alloc(rwljAllocator alloc, usize size)
 {
     return rwlj_alloc_aligned(alloc, size, RWLJ_DEFAULT_ALIGNMENT);
 }
 
 void *
 rwlj_resize_aligned(
-    rwljAllocator *alloc,
+    rwljAllocator alloc,
     void *old_mem,
     usize old_size,
     usize new_size,
@@ -2273,9 +2246,9 @@ rwlj_resize_aligned(
 )
 {
     void *mem = NULL;
-    if (alloc != NULL && alloc->proc != NULL && old_mem != NULL) {
-        mem = alloc->proc(
-            alloc->data,
+    if (alloc.proc != NULL && old_mem != NULL) {
+        mem = alloc.proc(
+            alloc.data,
             RWLJ_ALLOCATION_TYPE_RESIZE,
             new_size,
             alignment,
@@ -2288,7 +2261,7 @@ rwlj_resize_aligned(
 }
 
 void *
-rwlj_resize(rwljAllocator *alloc, void *old_mem, usize old_size, usize new_size)
+rwlj_resize(rwljAllocator alloc, void *old_mem, usize old_size, usize new_size)
 {
     return rwlj_resize_aligned(
         alloc, old_mem, old_size, new_size, RWLJ_DEFAULT_ALIGNMENT
@@ -2296,18 +2269,18 @@ rwlj_resize(rwljAllocator *alloc, void *old_mem, usize old_size, usize new_size)
 }
 
 void
-rwlj_free(rwljAllocator *alloc, void *mem)
+rwlj_free(rwljAllocator alloc, void *mem)
 {
-    if (alloc != NULL && alloc->proc != NULL) {
-        alloc->proc(alloc->data, RWLJ_ALLOCATION_TYPE_FREE, 0, 0, mem, 0);
+    if (alloc.proc != NULL) {
+        alloc.proc(alloc.data, RWLJ_ALLOCATION_TYPE_FREE, 0, 0, mem, 0);
     }
 }
 
 void
-rwlj_free_all(rwljAllocator *alloc)
+rwlj_free_all(rwljAllocator alloc)
 {
-    if (alloc != NULL && alloc->proc != NULL) {
-        alloc->proc(alloc->data, RWLJ_ALLOCATION_TYPE_FREE_ALL, 0, 0, NULL, 0);
+    if (alloc.proc != NULL) {
+        alloc.proc(alloc.data, RWLJ_ALLOCATION_TYPE_FREE_ALL, 0, 0, NULL, 0);
     }
 }
 
@@ -4752,10 +4725,36 @@ __rwlj_string_compare(rwljString a, rwljString b, bool sensitive)
     return 0;
 }
 
+bsize
+rwlj_string_compare(rwljString a, rwljString b)
+{
+
+    return __rwlj_string_compare(a, b, true);
+}
+
+bsize
+rwlj_string_compare_insensitive(rwljString a, rwljString b)
+{
+
+    return __rwlj_string_compare(a, b, false);
+}
+
 bool
 __rwlj_string_are_equal(rwljString a, rwljString b, bool sensitive)
 {
     return !(a.len != b.len || (__rwlj_string_compare(a, b, sensitive)));
+}
+
+bool
+rwlj_string_are_equal(rwljString a, rwljString b)
+{
+    return __rwlj_string_are_equal(a, b, true);
+}
+
+bool
+rwlj_string_are_equal_insensitive(rwljString a, rwljString b)
+{
+    return __rwlj_string_are_equal(a, b, false);
 }
 
 bool
@@ -4774,6 +4773,18 @@ __rwlj_string_contains(rwljString s, rwljString substr, bool sensitive)
     }
 
     return false;
+}
+
+bool
+rwlj_string_contains(rwljString s, rwljString substr)
+{
+    return __rwlj_string_contains(s, substr, true);
+}
+
+bool
+rwlj_string_contains_insensitive(rwljString s, rwljString substr)
+{
+    return __rwlj_string_contains(s, substr, false);
 }
 
 isize
@@ -4795,6 +4806,18 @@ __rwlj_string_index(rwljString s, rwljString substr, bool sensitive)
 }
 
 isize
+rwlj_string_index(rwljString s, rwljString substr)
+{
+    return __rwlj_string_index(s, substr, true);
+}
+
+isize
+rwlj_string_index_insensitive(rwljString s, rwljString substr)
+{
+    return __rwlj_string_index(s, substr, false);
+}
+
+isize
 __rwlj_string_last_index(rwljString s, rwljString substr, bool sensitive)
 {
     if (substr.len == 0) {
@@ -4810,6 +4833,18 @@ __rwlj_string_last_index(rwljString s, rwljString substr, bool sensitive)
     }
 
     return -1;
+}
+
+isize
+rwlj_string_last_index(rwljString s, rwljString substr)
+{
+    return __rwlj_string_last_index(s, substr, true);
+}
+
+isize
+rwlj_string_last_index_insensitive(rwljString s, rwljString substr)
+{
+    return __rwlj_string_last_index(s, substr, false);
 }
 
 isize
@@ -4832,12 +4867,24 @@ __rwlj_string_count(rwljString s, rwljString substr, bool sensitive)
     return count;
 }
 
+isize
+rwlj_string_count(rwljString s, rwljString substr)
+{
+    return __rwlj_string_count(s, substr, true);
+}
+
+isize
+rwlj_string_count_insensitive(rwljString s, rwljString substr)
+{
+    return __rwlj_string_count(s, substr, false);
+}
+
 rwljSlice_String
 __rwlj_string_split(
     rwljString s,
     rwljString separator,
-    rwljArena *arena,
-    bool sensitive
+    bool sensitive,
+    rwljAllocator alloc
 )
 {
     rwljArray_String parts = { 0 };
@@ -4881,8 +4928,20 @@ __rwlj_string_split(
     return (rwljSlice_String){ parts.data, parts.len };
 }
 
+rwljSlice_String
+rwlj_string_split(rwljString s, rwljString sep, rwljAllocator alloc)
+{
+    return __rwlj_string_split(s, sep, true, alloc);
+}
+
+rwljSlice_String
+rwlj_string_split_insensitive(rwljString s, rwljString sep, rwljAllocator alloc)
+{
+    return __rwlj_string_split(s, sep, false, alloc);
+}
+
 rwljString
-rwlj_string_clone(rwljString s, rwljArena *arena)
+rwlj_string_clone(rwljString s, rwljAllocator alloc)
 {
     rwljString cloned = rwlj_arena_alloc_slice(arena, s.len, char);
     if (cloned.data == NULL || s.data == NULL) {
@@ -4895,7 +4954,7 @@ rwlj_string_clone(rwljString s, rwljArena *arena)
 }
 
 rwljString
-rwlj_string_concatenate(rwljString a, rwljString b, rwljArena *arena)
+rwlj_string_concatenate(rwljString a, rwljString b, rwljAllocator alloc)
 {
     rwljSlice_U8 buf = rwlj_arena_alloc_slice(arena, a.len + b.len, u8);
     if (buf.data == NULL) {
@@ -4914,7 +4973,7 @@ rwlj_string_concatenate(rwljString a, rwljString b, rwljArena *arena)
 }
 
 rwljString
-rwlj_string_reverse(rwljString s, rwljArena *arena)
+rwlj_string_reverse(rwljString s, rwljAllocator alloc)
 {
     rwljString clone = rwlj_string_clone(s, arena);
     if (clone.data == NULL || s.data == NULL) {
@@ -4930,7 +4989,7 @@ rwlj_string_reverse(rwljString s, rwljArena *arena)
 // C string procedures
 
 char *
-rwlj_cstring_from_string(rwljString s, rwljArena *arena)
+rwlj_cstring_from_string(rwljString s, rwljAllocator alloc)
 {
     rwljSlice_U8 buf = rwlj_arena_alloc_slice(arena, cast(isize) s.len + 1, u8);
     rwlj_memory_copy(buf.data, s.data, cast(usize) s.len);
@@ -6939,7 +6998,7 @@ void
 rwlj_string_builder_init(
     rwljString_Builder *sb,
     isize capacity,
-    rwljArena *arena
+    rwljAllocator alloc
 )
 {
     sb->buf = rwlj_arena_alloc(arena, cast(usize) capacity);
@@ -7006,7 +7065,7 @@ rwlj_string_builder_to_string(rwljString_Builder *sb)
 }
 
 rwljString
-rwlj_string_builder_clone(rwljString_Builder *sb, rwljArena *arena)
+rwlj_string_builder_clone(rwljString_Builder *sb, rwljAllocator alloc)
 {
     return rwlj_string_clone(rwlj_string_builder_to_string(sb), arena);
 }

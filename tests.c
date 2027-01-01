@@ -2058,7 +2058,7 @@ test_string_builder(void)
 
         isize capacity = 256;
         rwljString_Builder sb = { 0 };
-        rwlj_string_builder_init(&sb, capacity, &arena);
+        __rwlj_string_builder_init(&sb, capacity, &arena);
 
         rwlj_testing_expect(sb.buf != NULL);
         rwlj_testing_expect_value(sb.len, 0);
@@ -2073,7 +2073,7 @@ test_string_builder(void)
         rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString_Builder sb = { 0 };
-        rwlj_string_builder_init(&sb, 256, &arena);
+        __rwlj_string_builder_init(&sb, 256, &arena);
 
         rwljString s = rwlj_string_builder_write_i64(&sb, -123456);
         rwljString expected = STRING("-123456");
@@ -2090,7 +2090,7 @@ test_string_builder(void)
         rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString_Builder sb = { 0 };
-        rwlj_string_builder_init(&sb, 256, &arena);
+        __rwlj_string_builder_init(&sb, 256, &arena);
 
         rwljString s = rwlj_string_builder_write_u64(&sb, 123456, 'u');
         rwljString expected = STRING("123456");
@@ -2107,7 +2107,7 @@ test_string_builder(void)
         rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString_Builder sb = { 0 };
-        rwlj_string_builder_init(&sb, 256, &arena);
+        __rwlj_string_builder_init(&sb, 256, &arena);
 
         rwljString expected = STRING("3.14159");
         rwljString s =
@@ -2125,7 +2125,7 @@ test_string_builder(void)
         rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString_Builder sb = { 0 };
-        rwlj_string_builder_init(&sb, 256, &arena);
+        __rwlj_string_builder_init(&sb, 256, &arena);
 
         rwljString expected = STRING("Hello, World!\n");
         rwljString s = rwlj_string_builder_write_string(&sb, expected);
@@ -2150,7 +2150,7 @@ test_string_builder(void)
         rwljString expected = STRING(TEST_STRING);
 
         rwljString_Builder sb = { 0 };
-        rwlj_string_builder_init(&sb, expected.len, &arena);
+        __rwlj_string_builder_init(&sb, expected.len, &arena);
 
         rwljString s = rwlj_string_builder_write_string(&sb, longer_s);
 
@@ -2167,7 +2167,7 @@ test_string_builder(void)
         rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString_Builder sb = { 0 };
-        rwlj_string_builder_init(&sb, 300, &arena);
+        __rwlj_string_builder_init(&sb, 300, &arena);
 
         rwljString expected1 = STRING("string 1.");
         rwljString expected2 = STRING("string 2..");
@@ -2605,12 +2605,12 @@ test_string(void)
         rwljString s = STRING("The quick brown fox jumps over the lazy dog");
         rwljString expected =
             STRING("god yzal eht revo spmuj xof nworb kciuq ehT");
-        rwljString reversed = rwlj_string_reverse(s, &arena);
+        rwljString reversed = __rwlj_string_reverse(s, &arena);
 
         rwlj_testing_expect_value(reversed, expected);
 
         rwljString null_expected = { 0 };
-        rwljString null_reversed = rwlj_string_reverse(null_expected, &arena);
+        rwljString null_reversed = __rwlj_string_reverse(null_expected, &arena);
         rwlj_testing_expect_value(null_reversed, null_expected);
     }
 }
