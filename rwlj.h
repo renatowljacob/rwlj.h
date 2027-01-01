@@ -548,7 +548,7 @@ typedef struct rwljArena {
 #define RWLJ_DEFAULT_ARENA_GROWING_RESERVE_SIZE rwlj_mb(8)
 #define RWLJ_DEFAULT_ARENA_GROWING_COMMIT_SIZE  rwlj_mb(2)
 
-void __rwlj_arena_init_aligned(
+void __rwlj_arena_init(
     rwljArena *arena,
     rwljArena_Kind kind,
     usize reserve_size,
@@ -557,34 +557,40 @@ void __rwlj_arena_init_aligned(
     usize alignment
 );
 
-#define __rwlj_arena_init(arena, kind, reserve_size, commit_size, backing_buf) \
-    __rwlj_arena_init_aligned(                                                 \
-        arena,                                                                 \
-        kind,                                                                  \
-        reserve_size,                                                          \
-        commit_size,                                                           \
-        backing_buf,                                                           \
-        RWLJ_DEFAULT_ALIGNMENT                                                 \
+struct rwljArena_Opts {
+    usize alignment;
+    usize reserve_size;
+    usize commit_size;
+};
+void __rwlj_arena_init_opts(
+    rwljArena *arena,
+    rwljArena_Kind kind,
+    struct rwljArena_Opts opts
+);
+#define rwlj_arena_init_growing(arena, ...)                                    \
+    __rwlj_arena_init_opts(                                                    \
+        (arena),                                                               \
+        RWLJ_ARENA_GROWING,                                                    \
+        (struct rwljArena_Opts){ .alignment = RWLJ_DEFAULT_ALIGNMENT,          \
+                                 __VA_ARGS__ }                                 \
+    )
+#define rwlj_arena_init_static(arena, ...)                                     \
+    __rwlj_arena_init_opts(                                                    \
+        (arena),                                                               \
+        RWLJ_ARENA_STATIC,                                                     \
+        (struct rwljArena_Opts){ .alignment = RWLJ_DEFAULT_ALIGNMENT,          \
+                                 __VA_ARGS__ }                                 \
     )
 
-#define rwlj_arena_init(arena, kind) __rwlj_arena_init((arena), (kind), 0, 0, 0)
+void
+rwlj_arena_init_buffer(rwljArena *arena, void *backing_buf, usize buf_size);
 
-#define rwlj_arena_init_static(arena, total_size)                              \
-    __rwlj_arena_init((arena), RWLJ_ARENA_STATIC, (total_size), 0, 0)
-
-#define rwlj_arena_init_growing(arena, total_size)                             \
-    __rwlj_arena_init((arena), RWLJ_ARENA_GROWING, (total_size), 0, 0)
-
-#define rwlj_arena_init_from_buffer(arena, buf, total_size)                    \
-    __rwlj_arena_init((arena), RWLJ_ARENA_BUFFER, (total_size), 0, (buf))
-
-RWLJ_ALLOCATOR_PROC(rwlj_arena_proc);
+RWLJ_ALLOCATOR_PROC(rwlj_arena_allocator_proc);
 
 rwljAllocator rwlj_arena_allocator(rwljArena *arena);
 
 void *rwlj_arena_alloc_aligned(rwljArena *arena, usize size, usize alignment);
-#define rwlj_arena_alloc(arena, size)                                          \
-    rwlj_arena_alloc_aligned((arena), (size), RWLJ_DEFAULT_ALIGNMENT)
+void *rwlj_arena_alloc(rwljArena *arena, usize size);
 
 #define rwlj_arena_alloc_slice(arena, len, item_T)                             \
     { rwlj_arena_alloc((arena), cast(usize)((len) * rwlj_size_of(item_T))),    \
@@ -597,10 +603,12 @@ void *rwlj_arena_resize_aligned(
     usize new_size,
     usize alignment
 );
-#define rwlj_arena_resize(arena, old_mem, old_size, new_size)                  \
-    rwlj_arena_resize_aligned(                                                 \
-        (arena), (old_mem), (old_size), (new_size), RWLJ_DEFAULT_ALIGNMENT     \
-    )
+void *rwlj_arena_resize(
+    rwljArena *arena,
+    void *old_mem,
+    usize old_size,
+    usize new_size
+);
 
 void rwlj_arena_free_all(rwljArena *arena);
 void rwlj_arena_destroy(rwljArena *arena);
@@ -617,7 +625,7 @@ void rwlj_arena_temp_end(rwljArena_Temp arena_temp);
 
 /* heap */
 
-RWLJ_ALLOCATOR_PROC(rwlj_heap_proc);
+RWLJ_ALLOCATOR_PROC(rwlj_heap_allocator_proc);
 
 rwljAllocator rwlj_heap_allocator(void);
 
@@ -2306,7 +2314,7 @@ rwlj_free_all(rwljAllocator *alloc)
 /* arena */
 
 void
-__rwlj_arena_init_aligned(
+__rwlj_arena_init(
     rwljArena *arena,
     rwljArena_Kind kind,
     usize reserve_size,
@@ -2373,7 +2381,33 @@ __rwlj_arena_init_aligned(
     }
 }
 
-RWLJ_ALLOCATOR_PROC(rwlj_arena_proc)
+void
+__rwlj_arena_init_opts(
+    rwljArena *arena,
+    rwljArena_Kind kind,
+    struct rwljArena_Opts opts
+)
+{
+    rwlj_assert(kind == RWLJ_ARENA_GROWING || kind == RWLJ_ARENA_STATIC);
+    __rwlj_arena_init(
+        arena, kind, opts.reserve_size, opts.commit_size, NULL, opts.alignment
+    );
+}
+
+void
+rwlj_arena_init_buffer(rwljArena *arena, void *backing_buf, usize buf_size)
+{
+    __rwlj_arena_init(
+        arena,
+        RWLJ_ARENA_BUFFER,
+        buf_size,
+        0,
+        backing_buf,
+        RWLJ_DEFAULT_ALIGNMENT
+    );
+}
+
+RWLJ_ALLOCATOR_PROC(rwlj_arena_allocator_proc)
 {
     rwlj_assert(allocator_data != NULL);
 
@@ -2409,7 +2443,7 @@ rwlj_arena_allocator(rwljArena *arena)
         return allocator;
     }
     allocator.data = arena;
-    allocator.proc = rwlj_arena_proc;
+    allocator.proc = rwlj_arena_allocator_proc;
 
     return allocator;
 }
@@ -2496,6 +2530,12 @@ rwlj_arena_alloc_aligned(rwljArena *arena, usize size, usize alignment)
 }
 
 void *
+rwlj_arena_alloc(rwljArena *arena, usize size)
+{
+    return rwlj_arena_alloc_aligned(arena, size, RWLJ_DEFAULT_ALIGNMENT);
+}
+
+void *
 rwlj_arena_resize_aligned(
     rwljArena *arena,
     void *old_memory,
@@ -2551,6 +2591,19 @@ rwlj_arena_resize_aligned(
     arena->total_used = arena->total_used + new_size - old_size;
 
     return old_mem;
+}
+
+void *
+rwlj_arena_resize(
+    rwljArena *arena,
+    void *old_mem,
+    usize old_size,
+    usize new_size
+)
+{
+    return rwlj_arena_resize_aligned(
+        arena, old_mem, old_size, new_size, RWLJ_DEFAULT_ALIGNMENT
+    );
 }
 
 void
@@ -2646,7 +2699,7 @@ rwlj_arena_temp_end(rwljArena_Temp temp_arena)
 // >aligned_malloc
 // >no aligned_realloc
 // >mfw
-RWLJ_ALLOCATOR_PROC(rwlj_heap_proc)
+RWLJ_ALLOCATOR_PROC(rwlj_heap_allocator_proc)
 {
     rwlj_unused(alignment);
     rwlj_unused(allocator_data);
@@ -2675,7 +2728,7 @@ RWLJ_ALLOCATOR_PROC(rwlj_heap_proc)
 rwljAllocator
 rwlj_heap_allocator(void)
 {
-    rwljAllocator allocator = { .proc = rwlj_heap_proc };
+    rwljAllocator allocator = { .proc = rwlj_heap_allocator_proc };
 
     return allocator;
 }

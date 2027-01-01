@@ -155,7 +155,7 @@ test_arena(void)
     TEST("Default static arena")
     {
         rwljArena arena = { 0 };
-        rwlj_arena_init(&arena, RWLJ_ARENA_STATIC);
+        rwlj_arena_init_static(&arena);
 
         usize reserve_size = RWLJ_DEFAULT_ARENA_STATIC_RESERVE_SIZE;
         usize commit_size = RWLJ_DEFAULT_ARENA_STATIC_COMMIT_SIZE;
@@ -175,7 +175,7 @@ test_arena(void)
     TEST("Default growing arena")
     {
         rwljArena arena = { 0 };
-        rwlj_arena_init(&arena, RWLJ_ARENA_GROWING);
+        rwlj_arena_init_growing(&arena);
 
         usize reserve_size = RWLJ_DEFAULT_ARENA_GROWING_RESERVE_SIZE;
         usize commit_size = RWLJ_DEFAULT_ARENA_GROWING_COMMIT_SIZE;
@@ -194,7 +194,7 @@ test_arena(void)
         usize reserve_size = rwlj_mb(16);
         usize commit_size = rwlj_mb(2);
 
-        rwlj_arena_init_static(&arena, reserve_size);
+        rwlj_arena_init_static(&arena, .reserve_size = reserve_size);
         usize used = base;
         usize committed = commit_size;
 
@@ -344,7 +344,7 @@ test_arena(void)
         usize reserve_size = rwlj_mb(4);
         usize commit_size = rwlj_mb(2);
 
-        rwlj_arena_init_growing(&arena, reserve_size);
+        rwlj_arena_init_growing(&arena, .reserve_size = reserve_size);
         usize used = base;
         usize total_used = used;
         usize committed = commit_size;
@@ -510,7 +510,7 @@ test_arena(void)
 
         rwljArena arena = { 0 };
 
-        rwlj_arena_init_from_buffer(&arena, buf, reserve_size);
+        rwlj_arena_init_buffer(&arena, buf, reserve_size);
         usize used = base;
 
         usize commit_size = reserve_size;
@@ -780,7 +780,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -806,7 +806,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         isize array_cap = 32;
@@ -822,7 +822,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array1 = { 0 };
         rwljArray_Isize array2 = { 0 };
@@ -845,7 +845,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         isize capacity = 0;
@@ -866,7 +866,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         isize capacity = 0;
@@ -883,7 +883,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -910,7 +910,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         u8 *allocation = rwlj_arena_alloc(&arena, 128);
         allocation = rwlj_arena_alloc(&arena, 128);
@@ -934,7 +934,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         isize array_cap = 32;
@@ -952,7 +952,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -973,7 +973,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -1000,7 +1000,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -1027,7 +1027,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -1048,7 +1048,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -1075,7 +1075,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -1102,7 +1102,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -1123,7 +1123,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -1150,7 +1150,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -1177,7 +1177,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -1201,7 +1201,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -1226,7 +1226,7 @@ test_array(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
         rwlj_array_init_dynamic(&array, &arena);
@@ -2054,7 +2054,7 @@ test_string_builder(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         isize capacity = 256;
         rwljString_Builder sb = { 0 };
@@ -2070,7 +2070,7 @@ test_string_builder(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString_Builder sb = { 0 };
         rwlj_string_builder_init(&sb, 256, &arena);
@@ -2087,7 +2087,7 @@ test_string_builder(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString_Builder sb = { 0 };
         rwlj_string_builder_init(&sb, 256, &arena);
@@ -2104,7 +2104,7 @@ test_string_builder(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString_Builder sb = { 0 };
         rwlj_string_builder_init(&sb, 256, &arena);
@@ -2122,7 +2122,7 @@ test_string_builder(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString_Builder sb = { 0 };
         rwlj_string_builder_init(&sb, 256, &arena);
@@ -2144,7 +2144,7 @@ test_string_builder(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString longer_s = STRING(TEST_STRING TEST_STRING);
         rwljString expected = STRING(TEST_STRING);
@@ -2164,7 +2164,7 @@ test_string_builder(void)
         u8 buf[rwlj_kb(1)] = { 0 };
 
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString_Builder sb = { 0 };
         rwlj_string_builder_init(&sb, 300, &arena);
@@ -2417,7 +2417,7 @@ test_string(void)
         {
             u8 buf[rwlj_kb(1)] = { 0 };
             rwljArena arena = { 0 };
-            rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
             rwljString a = STRING("");
             rwljString b = STRING("");
@@ -2429,7 +2429,7 @@ test_string(void)
         {
             u8 buf[rwlj_kb(1)] = { 0 };
             rwljArena arena = { 0 };
-            rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
             rwljString a = STRING("abcdef");
             rwljString b = STRING("");
@@ -2454,7 +2454,7 @@ test_string(void)
         {
             u8 buf[rwlj_kb(1)] = { 0 };
             rwljArena arena = { 0 };
-            rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
             rwljString a = STRING(".");
             rwljString b = STRING(".");
@@ -2479,7 +2479,7 @@ test_string(void)
         {
             u8 buf[rwlj_kb(1)] = { 0 };
             rwljArena arena = { 0 };
-            rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
             rwljString a = STRING("1234abc678abc9abc0123");
             rwljString b = STRING("abc");
@@ -2506,7 +2506,7 @@ test_string(void)
         {
             u8 buf[rwlj_kb(1)] = { 0 };
             rwljArena arena = { 0 };
-            rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
             rwljString a = STRING(".1.34.678.0.");
             rwljString b = STRING(".");
@@ -2531,7 +2531,7 @@ test_string(void)
         {
             u8 buf[rwlj_kb(1)] = { 0 };
             rwljArena arena = { 0 };
-            rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
             rwljString a = STRING("..........");
             rwljString b = STRING(".");
@@ -2561,7 +2561,7 @@ test_string(void)
         {
             u8 buf[rwlj_kb(1)] = { 0 };
             rwljArena arena = { 0 };
-            rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
             rwljString a = STRING("");
             rwljString b = STRING("");
@@ -2573,7 +2573,7 @@ test_string(void)
         {
             u8 buf[rwlj_kb(1)] = { 0 };
             rwljArena arena = { 0 };
-            rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
             rwljString a = STRING("a");
             rwljString b = STRING("");
@@ -2585,7 +2585,7 @@ test_string(void)
         {
             u8 buf[rwlj_kb(1)] = { 0 };
             rwljArena arena = { 0 };
-            rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
             rwljString a = STRING("eis que ");
             rwljString b = STRING("a 10/10 IGN");
@@ -2600,7 +2600,7 @@ test_string(void)
     {
         u8 buf[rwlj_kb(1)] = { 0 };
         rwljArena arena = { 0 };
-        rwlj_arena_init_from_buffer(&arena, buf, rwlj_count_of(buf));
+        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljString s = STRING("The quick brown fox jumps over the lazy dog");
         rwljString expected =
@@ -3559,7 +3559,7 @@ test_map(void)
     }
 
     rwljArena arena = { 0 };
-    rwlj_arena_init(&arena, RWLJ_ARENA_STATIC);
+    rwlj_arena_init_static(&arena);
     rwljArena_Temp temp = rwlj_arena_temp_begin(&arena);
 
     TEST("Initializes and uses a generated map")
