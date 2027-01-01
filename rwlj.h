@@ -470,12 +470,59 @@ void *
 rwlj_memory_buffer_alloc(rwljMemory_Buffer *m, usize size, usize alignment);
 void rwlj_memory_buffer_free(rwljMemory_Buffer *m);
 
-// TODO: Allocator interface and heap_allocator (the mallocs in file_open and
-// file_delete are kinda ugly)
-
 /*
  *  Memory Allocators
  */
+
+/* allocator interface */
+
+// TODO: Allocation error codes
+enum rwljAllocation_Error {
+    RWLJ_ALLOCATION_ERROR_NONE = 0,
+};
+typedef isize rwljAllocation_Error;
+
+enum rwljAllocation_Type {
+    RWLJ_ALLOCATION_TYPE_ALLOC,
+    RWLJ_ALLOCATION_TYPE_RESIZE,
+    RWLJ_ALLOCATION_TYPE_FREE,
+    RWLJ_ALLOCATION_TYPE_FREE_ALL,
+};
+typedef isize rwljAllocation_Type;
+
+#define RWLJ_ALLOCATOR_PROC(proc)                                              \
+    void *proc(                                                                \
+        void *allocator_data,                                                  \
+        rwljAllocation_Type type,                                              \
+        usize size,                                                            \
+        usize alignment,                                                       \
+        void *old_mem,                                                         \
+        usize old_size                                                         \
+    )
+typedef RWLJ_ALLOCATOR_PROC(rwljAllocator_Proc);
+
+typedef struct rwljAllocator {
+    void *data;
+    rwljAllocator_Proc *proc;
+} rwljAllocator;
+
+void *rwlj_alloc_aligned(rwljAllocator *alloc, usize size, usize alignment);
+void *rwlj_alloc(rwljAllocator *alloc, usize size);
+void *rwlj_resize_aligned(
+    rwljAllocator *alloc,
+    void *old_mem,
+    usize old_size,
+    usize new_size,
+    usize alignment
+);
+void *rwlj_resize(
+    rwljAllocator *alloc,
+    void *old_mem,
+    usize old_size,
+    usize new_size
+);
+void rwlj_free(rwljAllocator *alloc, void *mem);
+void rwlj_free_all(rwljAllocator *alloc);
 
 /* arena */
 
@@ -531,6 +578,10 @@ void __rwlj_arena_init_aligned(
 #define rwlj_arena_init_from_buffer(arena, buf, total_size)                    \
     __rwlj_arena_init((arena), RWLJ_ARENA_BUFFER, (total_size), 0, (buf))
 
+RWLJ_ALLOCATOR_PROC(rwlj_arena_proc);
+
+rwljAllocator rwlj_arena_allocator(rwljArena *arena);
+
 void *rwlj_arena_alloc_aligned(rwljArena *arena, usize size, usize alignment);
 #define rwlj_arena_alloc(arena, size)                                          \
     rwlj_arena_alloc_aligned((arena), (size), RWLJ_DEFAULT_ALIGNMENT)
@@ -563,6 +614,12 @@ typedef struct rwljArena_Temp {
 
 rwljArena_Temp rwlj_arena_temp_begin(rwljArena *arena);
 void rwlj_arena_temp_end(rwljArena_Temp arena_temp);
+
+/* heap */
+
+RWLJ_ALLOCATOR_PROC(rwlj_heap_proc);
+
+rwljAllocator rwlj_heap_allocator(void);
 
 /*
  *  Data Structures
@@ -743,8 +800,8 @@ bool __rwlj_array_resize(rwljArray_I64 *array, isize new_capacity);
 
 // Abusing short circuit to resize array (while also being an expression,
 // that's the important part)
-// Checks to see if the array is a growing one and has enough capacity or can be
-// grown
+// Checks to see if the array is a growing one and has enough capacity or
+// can be grown
 #define rwlj_array_append(array, value)                                        \
     ((((array)->kind == RWLJ_ARRAY_GROWING &&                                  \
        (array)->len < (array)->capacity) ||                                    \
@@ -2177,6 +2234,75 @@ rwlj_memory_buffer_alloc(rwljMemory_Buffer *m, usize size, usize alignment)
  *  Memory Allocators
  */
 
+/* allocator interface */
+
+void *
+rwlj_alloc_aligned(rwljAllocator *alloc, usize size, usize alignment)
+{
+    void *mem = NULL;
+    if (alloc != NULL && alloc->proc != NULL) {
+        mem = alloc->proc(
+            alloc->data, RWLJ_ALLOCATION_TYPE_ALLOC, size, alignment, NULL, 0
+        );
+    }
+
+    return mem;
+}
+
+void *
+rwlj_alloc(rwljAllocator *alloc, usize size)
+{
+    return rwlj_alloc_aligned(alloc, size, RWLJ_DEFAULT_ALIGNMENT);
+}
+
+void *
+rwlj_resize_aligned(
+    rwljAllocator *alloc,
+    void *old_mem,
+    usize old_size,
+    usize new_size,
+    usize alignment
+)
+{
+    void *mem = NULL;
+    if (alloc != NULL && alloc->proc != NULL && old_mem != NULL) {
+        mem = alloc->proc(
+            alloc->data,
+            RWLJ_ALLOCATION_TYPE_RESIZE,
+            new_size,
+            alignment,
+            old_mem,
+            old_size
+        );
+    }
+
+    return mem;
+}
+
+void *
+rwlj_resize(rwljAllocator *alloc, void *old_mem, usize old_size, usize new_size)
+{
+    return rwlj_resize_aligned(
+        alloc, old_mem, old_size, new_size, RWLJ_DEFAULT_ALIGNMENT
+    );
+}
+
+void
+rwlj_free(rwljAllocator *alloc, void *mem)
+{
+    if (alloc != NULL && alloc->proc != NULL) {
+        alloc->proc(alloc->data, RWLJ_ALLOCATION_TYPE_FREE, 0, 0, mem, 0);
+    }
+}
+
+void
+rwlj_free_all(rwljAllocator *alloc)
+{
+    if (alloc != NULL && alloc->proc != NULL) {
+        alloc->proc(alloc->data, RWLJ_ALLOCATION_TYPE_FREE_ALL, 0, 0, NULL, 0);
+    }
+}
+
 /* arena */
 
 void
@@ -2245,6 +2371,47 @@ __rwlj_arena_init_aligned(
         break;
     }
     }
+}
+
+RWLJ_ALLOCATOR_PROC(rwlj_arena_proc)
+{
+    rwlj_assert(allocator_data != NULL);
+
+    rwljArena *arena = allocator_data;
+
+    switch (cast(enum rwljAllocation_Type) type) {
+    case RWLJ_ALLOCATION_TYPE_ALLOC: {
+        return rwlj_arena_alloc_aligned(arena, size, alignment);
+    }
+    case RWLJ_ALLOCATION_TYPE_RESIZE: {
+        return rwlj_arena_resize_aligned(
+            arena, old_mem, old_size, size, alignment
+        );
+    }
+    case RWLJ_ALLOCATION_TYPE_FREE: {
+        rwlj_no_op();
+        break;
+    }
+    case RWLJ_ALLOCATION_TYPE_FREE_ALL: {
+        rwlj_arena_free_all(arena);
+        break;
+    }
+    }
+
+    return NULL;
+}
+
+rwljAllocator
+rwlj_arena_allocator(rwljArena *arena)
+{
+    rwljAllocator allocator = { 0 };
+    if (arena == NULL) {
+        return allocator;
+    }
+    allocator.data = arena;
+    allocator.proc = rwlj_arena_proc;
+
+    return allocator;
 }
 
 void *
@@ -2472,6 +2639,45 @@ rwlj_arena_temp_end(rwljArena_Temp temp_arena)
     buf->used = temp_arena.used;
     temp_arena.arena->total_used = temp_arena.total_used;
     temp_arena.arena->buf = buf;
+}
+
+/* heap */
+
+// >aligned_malloc
+// >no aligned_realloc
+// >mfw
+RWLJ_ALLOCATOR_PROC(rwlj_heap_proc)
+{
+    rwlj_unused(alignment);
+    rwlj_unused(allocator_data);
+    rwlj_unused(old_size);
+
+    switch (cast(enum rwljAllocation_Type) type) {
+    case RWLJ_ALLOCATION_TYPE_ALLOC: {
+        return malloc(size);
+    }
+    case RWLJ_ALLOCATION_TYPE_RESIZE: {
+        return realloc(old_mem, size);
+    }
+    case RWLJ_ALLOCATION_TYPE_FREE: {
+        free(old_mem);
+        break;
+    }
+    case RWLJ_ALLOCATION_TYPE_FREE_ALL: {
+        rwlj_no_op();
+        break;
+    }
+    }
+
+    return NULL;
+}
+
+rwljAllocator
+rwlj_heap_allocator(void)
+{
+    rwljAllocator allocator = { .proc = rwlj_heap_proc };
+
+    return allocator;
 }
 
 /*
@@ -3501,8 +3707,8 @@ rwlj_file_delete(rwljString path)
  *  Sockets
  */
 
-// TODO: Propagate socket inheritability to connection sockets (is this a good
-// idea?)
+// TODO: Propagate socket inheritability to connection sockets (is this a
+// good idea?)
 
 rwljSocket_Endpoint_Error
 __rwlj_socket_extract_address(rwljString s, rwljSocket_Endpoint *address)
@@ -4828,8 +5034,8 @@ rwlj_conv_string_from_u64(rwljSlice_U8 buf, u64 number, u8 fmt)
 }
 
 // This whole floating-point section was adapted from
-// https://github.com/renatowljacob/ftoa.h which is also an adaptation of stb's
-// sprintf float code (https://github.com/nothings/stb)
+// https://github.com/renatowljacob/ftoa.h which is also an adaptation of
+// stb's sprintf float code (https://github.com/nothings/stb)
 
 #define __RWLJ_LEFTJUST       1
 #define __RWLJ_LEADINGPLUS    2
@@ -5136,13 +5342,14 @@ __rwlj_real_to_str(
     // find the decimal exponent as well as the decimal bits of the value
     i64 tens = 0;
     {
-        // log10 estimate - very specifically tweaked to hit or undershoot by no
-        // more than 1 of log10 of all expos 1..2046
+        // log10 estimate - very specifically tweaked to hit or undershoot
+        // by no more than 1 of log10 of all expos 1..2046
         tens = expo - 1023;
         tens =
             (tens < 0) ? ((tens * 617) / 2048) : (((tens * 1233) / 4096) + 1);
 
-        // move the significant bits into position and stick them into an int
+        // move the significant bits into position and stick them into an
+        // int
         f64 ph = 0;
         f64 pl = 0;
         __rwlj_raise_to_power10(&ph, &pl, d, 18 - tens);
@@ -5214,8 +5421,8 @@ __rwlj_real_to_str(
     while (true) {
         u32 n = 0;
         char *o = out - 8;
-        // do the conversion in chunks of U32s (avoid most 64-bit divides, worth
-        // it, constant denomiators be damned)
+        // do the conversion in chunks of U32s (avoid most 64-bit divides,
+        // worth it, constant denomiators be damned)
         if (bits >= 100000000) {
             n = cast(u32)(bits % 100000000);
             bits /= 100000000;
@@ -5428,12 +5635,13 @@ rwlj_conv_string_from_f64(rwljSlice_U8 buf, f64 number, u8 fmt, i64 precision)
             if (prec > len) {
                 prec = len - 1;
             } else if (prec) {
-                prec -=
-                    1; // when using %e, there is one digit before the decimal
+                prec -= 1; // when using %e, there is one digit before the
+                           // decimal
             }
             goto doexpfromg;
         }
-        // this is the insane action to get the pr to match %g semantics for %f
+        // this is the insane action to get the pr to match %g semantics for
+        // %f
         if (decimal_point > 0) {
             prec = (decimal_point < len) ? len - decimal_point : 0;
         } else {
@@ -5799,7 +6007,8 @@ rwlj_conv_string_from_f64(rwljSlice_U8 buf, f64 number, u8 fmt, i64 precision)
         }
 
     scopy:
-        // get remaining_whitespace=leading/trailing space, prec=leading zeros
+        // get remaining_whitespace=leading/trailing space, prec=leading
+        // zeros
         if (prec < len) {
             prec = len;
         }
@@ -6928,12 +7137,14 @@ rwlj_time_unix_since(i64 t)
 #define DESCRIBE(string)                                                       \
     do {                                                                       \
         rwlj_println(STRING(                                                   \
-            "----------------------------------------------------------------" \
+            "------------------------------------------------------------"     \
+            "----"                                                             \
             "----------------"                                                 \
         ));                                                                    \
         rwlj_println(STRING(string));                                          \
         rwlj_println(STRING(                                                   \
-            "----------------------------------------------------------------" \
+            "------------------------------------------------------------"     \
+            "----"                                                             \
             "----------------"                                                 \
         ));                                                                    \
     } while (false)
@@ -6980,8 +7191,8 @@ rwlj_time_unix_since(i64 t)
     } while (false)
 
 // NOTE: Wrapping these procedures in macros is needed so that the __FILE__,
-// __LINE__ and __func__ macros resolve to their site of usage rather than to
-// the expect procedures
+// __LINE__ and __func__ macros resolve to their site of usage rather than
+// to the expect procedures
 bool
 __rwlj_testing_expect_value_i64(
     i64 value,
