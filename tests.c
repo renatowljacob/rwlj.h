@@ -775,20 +775,24 @@ test_array(void)
 {
     DESCRIBE("rwljArray tests");
 
+    u8 buf[rwlj_kb(1)] = { 0 };
+    rwljArena arena = { 0 };
+    rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
+    rwljAllocator alloc = rwlj_arena_allocator(&arena);
+    rwljArena_Temp temp = rwlj_arena_temp_begin(&arena);
+
     TEST("Creates dynamic array")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         rwlj_testing_expect(array.data != NULL);
         rwlj_testing_expect_value(array.kind, RWLJ_ARRAY_GROWING);
         rwlj_testing_expect_value(array.capacity, RWLJ_GROW_FORMULA(0));
     }
+
+    rwlj_arena_temp_end(temp);
 
     TEST("Creates fixed array")
     {
@@ -801,35 +805,29 @@ test_array(void)
         rwlj_testing_expect_value(array.capacity, rwlj_count_of(backing_array));
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Creates and reserves dynamic array")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
         isize array_cap = 32;
-        rwlj_array_init_dynamic_reserve(&array, array_cap, &arena);
+        rwlj_array_init_dynamic_reserve(&array, array_cap, alloc);
 
         rwlj_testing_expect(array.data != NULL);
         rwlj_testing_expect_value(array.kind, RWLJ_ARRAY_GROWING);
         rwlj_testing_expect_value(array.capacity, array_cap);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Reserves at least grow_formula(N) elements")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array1 = { 0 };
         rwljArray_Isize array2 = { 0 };
         isize capacity1 = 0;
         isize capacity2 = 7;
-        rwlj_array_init_dynamic_reserve(&array1, capacity1, &arena);
-        rwlj_array_init_dynamic_reserve(&array2, capacity2, &arena);
+        rwlj_array_init_dynamic_reserve(&array1, capacity1, alloc);
+        rwlj_array_init_dynamic_reserve(&array2, capacity2, alloc);
 
         rwlj_testing_expect(array1.data == NULL);
         rwlj_testing_expect_value(array1.kind, RWLJ_ARRAY_GROWING);
@@ -840,16 +838,13 @@ test_array(void)
         rwlj_testing_expect_value(array2.capacity, capacity2);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Appends and allocates memory for 0-length null array")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
         isize capacity = 0;
-        rwlj_array_init_dynamic_reserve(&array, capacity, &arena);
+        rwlj_array_init_dynamic_reserve(&array, capacity, alloc);
 
         rwlj_testing_expect(array.data == NULL);
         rwlj_testing_expect_value(array.kind, RWLJ_ARRAY_GROWING);
@@ -861,16 +856,13 @@ test_array(void)
         rwlj_testing_expect_value(array.capacity, RWLJ_GROW_FORMULA(capacity));
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Grows dynamic array")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
         isize capacity = 0;
-        rwlj_array_init_dynamic_reserve(&array, capacity, &arena);
+        rwlj_array_init_dynamic_reserve(&array, capacity, alloc);
 
         rwlj_testing_expect(rwlj_array_grow(&array));
 
@@ -878,15 +870,12 @@ test_array(void)
         rwlj_testing_expect_value(array.capacity, array_new_len);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Doesn't resize dynamic array past arena's total size")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         isize max_capacity =
             (arena.buf->reserve_size - RWLJ_MEMORY_BUFFER_HEADER) /
@@ -902,16 +891,13 @@ test_array(void)
         );
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST(
         "Doesn't resize dynamic array past arena's total size after previous "
         "allocations"
     )
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         u8 *allocation = rwlj_arena_alloc(&arena, 128);
         allocation = rwlj_arena_alloc(&arena, 128);
         rwlj_unused(allocation);
@@ -919,7 +905,7 @@ test_array(void)
         usize allocated = arena.buf->used;
 
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         isize max_capacity = arena.buf->reserve_size / array.item_size;
         rwlj_testing_expect(rwlj_array_resize(&array, max_capacity));
@@ -929,16 +915,13 @@ test_array(void)
         );
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Shrinks dynamic array")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
         isize array_cap = 32;
-        rwlj_array_init_dynamic_reserve(&array, array_cap, &arena);
+        rwlj_array_init_dynamic_reserve(&array, array_cap, alloc);
 
         rwlj_testing_expect_value(array.capacity, array_cap);
 
@@ -947,15 +930,12 @@ test_array(void)
         rwlj_testing_expect_value(array.capacity, array_new_size);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Appends to dynamic array")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         for (isize i = 0; i < array.capacity; i += 1) {
             rwlj_testing_expect(rwlj_array_append(&array, i));
@@ -968,15 +948,12 @@ test_array(void)
         }
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Appends to dynamic array and grows")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         isize old_capacity = array.capacity;
         isize new_capacity = RWLJ_GROW_FORMULA(array.capacity);
@@ -992,18 +969,15 @@ test_array(void)
         }
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST(
         "Arbitrarily appends to dynamic array and grows up to arena's total "
         "size"
     )
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         isize new_capacity = cast(isize)(
             (arena.buf->reserve_size - RWLJ_MEMORY_BUFFER_HEADER) /
@@ -1022,15 +996,12 @@ test_array(void)
         rwlj_testing_expect_value(arena.buf->used, arena.buf->reserve_size);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Preppends to dynamic array")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         for (isize i = 0; i < array.capacity; i += 1) {
             rwlj_testing_expect(rwlj_array_insert(&array, 0, i));
@@ -1043,15 +1014,12 @@ test_array(void)
         }
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Preppends to dynamic array and grows")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         isize old_capacity = array.capacity;
         isize new_capacity = RWLJ_GROW_FORMULA(array.capacity);
@@ -1067,18 +1035,15 @@ test_array(void)
         }
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST(
         "Arbitrarily preppends to dynamic array and grows up to arena's total "
         "size"
     )
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         isize new_capacity = cast(isize)(
             (arena.buf->reserve_size - RWLJ_MEMORY_BUFFER_HEADER) /
@@ -1097,15 +1062,12 @@ test_array(void)
         rwlj_testing_expect_value(arena.buf->used, arena.buf->reserve_size);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Inserts into dynamic array")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         for (isize i = 0; i < array.capacity; i += 1) {
             rwlj_testing_expect(rwlj_array_insert(&array, array.len / 2, i));
@@ -1118,15 +1080,12 @@ test_array(void)
         }
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Inserts into dynamic array and grows")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         isize old_capacity = array.capacity;
         isize new_capacity = RWLJ_GROW_FORMULA(array.capacity);
@@ -1142,18 +1101,15 @@ test_array(void)
         }
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST(
         "Arbitrarily inserts into dynamic array and grows up to arena's total "
         "size"
     )
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         isize new_capacity = cast(isize)(
             (arena.buf->reserve_size - RWLJ_MEMORY_BUFFER_HEADER) /
@@ -1172,15 +1128,12 @@ test_array(void)
         rwlj_testing_expect_value(arena.buf->used, arena.buf->reserve_size);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Dynamic array works as a stack")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         for (isize i = 0, n = array.capacity; i < n; i += 1) {
             rwlj_testing_expect(rwlj_array_append(&array, i + 1));
@@ -1196,15 +1149,12 @@ test_array(void)
         rwlj_testing_expect(!rwlj_array_pop(&array));
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Removes elements in an unordered fashion")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         for (isize i = 0, n = array.capacity; i < n; i += 1) {
             rwlj_testing_expect(rwlj_array_append(&array, i + 1));
@@ -1221,15 +1171,12 @@ test_array(void)
         rwlj_testing_expect_value(array.len, 5);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Removes elements in an ordered fashion")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljArray_Isize array = { 0 };
-        rwlj_array_init_dynamic(&array, &arena);
+        rwlj_array_init_dynamic(&array, alloc);
 
         for (isize i = 0, n = array.capacity; i < n; i += 1) {
             rwlj_testing_expect(rwlj_array_append(&array, i + 1));
@@ -2049,31 +1996,29 @@ test_string_builder(void)
 {
     DESCRIBE("rwljString_Builder tests");
 
+    u8 buf[rwlj_kb(1)] = { 0 };
+    rwljArena arena = { 0 };
+    rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
+    rwljAllocator alloc = rwlj_arena_allocator(&arena);
+    rwljArena_Temp temp = rwlj_arena_temp_begin(&arena);
+
     TEST("Creates string builder")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         isize capacity = 256;
         rwljString_Builder sb = { 0 };
-        __rwlj_string_builder_init(&sb, capacity, &arena);
+        rwlj_string_builder_init(&sb, capacity, alloc);
 
         rwlj_testing_expect(sb.buf != NULL);
         rwlj_testing_expect_value(sb.len, 0);
         rwlj_testing_expect_value(sb.capacity, capacity);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Writes i64")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljString_Builder sb = { 0 };
-        __rwlj_string_builder_init(&sb, 256, &arena);
+        rwlj_string_builder_init(&sb, 256, alloc);
 
         rwljString s = rwlj_string_builder_write_i64(&sb, -123456);
         rwljString expected = STRING("-123456");
@@ -2082,15 +2027,12 @@ test_string_builder(void)
         rwlj_testing_expect_value_string(s, expected);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Writes u64")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljString_Builder sb = { 0 };
-        __rwlj_string_builder_init(&sb, 256, &arena);
+        rwlj_string_builder_init(&sb, 256, alloc);
 
         rwljString s = rwlj_string_builder_write_u64(&sb, 123456, 'u');
         rwljString expected = STRING("123456");
@@ -2099,15 +2041,12 @@ test_string_builder(void)
         rwlj_testing_expect_value_string(s, expected);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Writes f64")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljString_Builder sb = { 0 };
-        __rwlj_string_builder_init(&sb, 256, &arena);
+        rwlj_string_builder_init(&sb, 256, alloc);
 
         rwljString expected = STRING("3.14159");
         rwljString s =
@@ -2117,15 +2056,12 @@ test_string_builder(void)
         rwlj_testing_expect_value_string(s, expected);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Writes string")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljString_Builder sb = { 0 };
-        __rwlj_string_builder_init(&sb, 256, &arena);
+        rwlj_string_builder_init(&sb, 256, alloc);
 
         rwljString expected = STRING("Hello, World!\n");
         rwljString s = rwlj_string_builder_write_string(&sb, expected);
@@ -2134,6 +2070,8 @@ test_string_builder(void)
         rwlj_testing_expect_value_string(s, expected);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Doesnt' write past buffer")
     {
 #define TEST_STRING                                                            \
@@ -2141,16 +2079,11 @@ test_string_builder(void)
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"       \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"       \
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljString longer_s = STRING(TEST_STRING TEST_STRING);
         rwljString expected = STRING(TEST_STRING);
 
         rwljString_Builder sb = { 0 };
-        __rwlj_string_builder_init(&sb, expected.len, &arena);
+        rwlj_string_builder_init(&sb, expected.len, alloc);
 
         rwljString s = rwlj_string_builder_write_string(&sb, longer_s);
 
@@ -2159,15 +2092,12 @@ test_string_builder(void)
     }
 #undef TEST_STRING
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Writes multiple strings")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljString_Builder sb = { 0 };
-        __rwlj_string_builder_init(&sb, 300, &arena);
+        rwlj_string_builder_init(&sb, 300, alloc);
 
         rwljString expected1 = STRING("string 1.");
         rwljString expected2 = STRING("string 2..");
@@ -2211,6 +2141,12 @@ void
 test_string(void)
 {
     DESCRIBE("rwljString procedures tests");
+
+    u8 buf[rwlj_kb(1)] = { 0 };
+    rwljArena arena = { 0 };
+    rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
+    rwljAllocator alloc = rwlj_arena_allocator(&arena);
+    rwljArena_Temp temp = rwlj_arena_temp_begin(&arena);
 
     TEST("Compares strings")
     {
@@ -2415,22 +2351,17 @@ test_string(void)
     {
         usize base = RWLJ_MEMORY_BUFFER_HEADER;
         {
-            u8 buf[rwlj_kb(1)] = { 0 };
-            rwljArena arena = { 0 };
-            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
             rwljString a = STRING("");
             rwljString b = STRING("");
 
-            rwljSlice_String c = rwlj_string_split(a, b, &arena);
+            rwljSlice_String c = rwlj_string_split(a, b, alloc);
             rwlj_testing_expect_value(c.len, 0);
             rwlj_testing_expect_value(arena.buf->used - base, 0);
         }
-        {
-            u8 buf[rwlj_kb(1)] = { 0 };
-            rwljArena arena = { 0 };
-            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
+        rwlj_arena_temp_end(temp);
+
+        {
             rwljString a = STRING("abcdef");
             rwljString b = STRING("");
 
@@ -2441,7 +2372,7 @@ test_string(void)
             rwljSlice_String expected = { expected_buf,
                                           rwlj_count_of(expected_buf) };
 
-            rwljSlice_String c = rwlj_string_split(a, b, &arena);
+            rwljSlice_String c = rwlj_string_split(a, b, alloc);
             rwlj_testing_expect_value(c.len, expected.len);
             rwlj_testing_expect_value(
                 arena.buf->used - base, rwlj_size_of(rwljString) * expected.len
@@ -2451,11 +2382,10 @@ test_string(void)
                 rwlj_testing_expect_value_string(c.data[i], expected.data[i]);
             }
         }
-        {
-            u8 buf[rwlj_kb(1)] = { 0 };
-            rwljArena arena = { 0 };
-            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
+        rwlj_arena_temp_end(temp);
+
+        {
             rwljString a = STRING(".");
             rwljString b = STRING(".");
 
@@ -2466,7 +2396,7 @@ test_string(void)
             rwljSlice_String expected = { expected_buf,
                                           rwlj_count_of(expected_buf) };
 
-            rwljSlice_String c = rwlj_string_split(a, b, &arena);
+            rwljSlice_String c = rwlj_string_split(a, b, alloc);
             rwlj_testing_expect_value(c.len, expected.len);
             rwlj_testing_expect_value(
                 arena.buf->used - base, rwlj_size_of(rwljString) * expected.len
@@ -2476,11 +2406,10 @@ test_string(void)
                 rwlj_testing_expect_value_string(c.data[i], expected.data[i]);
             }
         }
-        {
-            u8 buf[rwlj_kb(1)] = { 0 };
-            rwljArena arena = { 0 };
-            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
+        rwlj_arena_temp_end(temp);
+
+        {
             rwljString a = STRING("1234abc678abc9abc0123");
             rwljString b = STRING("abc");
 
@@ -2493,7 +2422,7 @@ test_string(void)
             rwljSlice_String expected = { expected_buf,
                                           rwlj_count_of(expected_buf) };
 
-            rwljSlice_String c = rwlj_string_split(a, b, &arena);
+            rwljSlice_String c = rwlj_string_split(a, b, alloc);
             rwlj_testing_expect_value(c.len, expected.len);
             rwlj_testing_expect_value(
                 arena.buf->used - base, rwlj_size_of(rwljString) * expected.len
@@ -2503,11 +2432,10 @@ test_string(void)
                 rwlj_testing_expect_value_string(c.data[i], expected.data[i]);
             }
         }
-        {
-            u8 buf[rwlj_kb(1)] = { 0 };
-            rwljArena arena = { 0 };
-            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
+        rwlj_arena_temp_end(temp);
+
+        {
             rwljString a = STRING(".1.34.678.0.");
             rwljString b = STRING(".");
 
@@ -2518,7 +2446,7 @@ test_string(void)
             rwljSlice_String expected = { expected_buf,
                                           rwlj_count_of(expected_buf) };
 
-            rwljSlice_String c = rwlj_string_split(a, b, &arena);
+            rwljSlice_String c = rwlj_string_split(a, b, alloc);
             rwlj_testing_expect_value(c.len, expected.len);
             rwlj_testing_expect_value(
                 arena.buf->used - base, rwlj_size_of(rwljString) * expected.len
@@ -2528,11 +2456,10 @@ test_string(void)
                 rwlj_testing_expect_value_string(c.data[i], expected.data[i]);
             }
         }
-        {
-            u8 buf[rwlj_kb(1)] = { 0 };
-            rwljArena arena = { 0 };
-            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
+        rwlj_arena_temp_end(temp);
+
+        {
             rwljString a = STRING("..........");
             rwljString b = STRING(".");
 
@@ -2544,7 +2471,7 @@ test_string(void)
             rwljSlice_String expected = { expected_buf,
                                           rwlj_count_of(expected_buf) };
 
-            rwljSlice_String c = rwlj_string_split(a, b, &arena);
+            rwljSlice_String c = rwlj_string_split(a, b, alloc);
             rwlj_testing_expect_value(c.len, expected.len);
             rwlj_testing_expect_value(
                 arena.buf->used - base, rwlj_size_of(rwljString) * expected.len
@@ -2554,63 +2481,57 @@ test_string(void)
                 rwlj_testing_expect_value_string(c.data[i], expected.data[i]);
             }
         }
+
+        rwlj_arena_temp_end(temp);
     }
 
     TEST("Concatenates strings")
     {
         {
-            u8 buf[rwlj_kb(1)] = { 0 };
-            rwljArena arena = { 0 };
-            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
             rwljString a = STRING("");
             rwljString b = STRING("");
 
-            rwljString c = rwlj_string_concatenate(a, b, &arena);
+            rwljString c = rwlj_string_concatenate(a, b, alloc);
 
             rwlj_testing_expect_value_string(c, STRING(""));
         }
-        {
-            u8 buf[rwlj_kb(1)] = { 0 };
-            rwljArena arena = { 0 };
-            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
+        rwlj_arena_temp_end(temp);
+
+        {
             rwljString a = STRING("a");
             rwljString b = STRING("");
 
-            rwljString c = rwlj_string_concatenate(a, b, &arena);
+            rwljString c = rwlj_string_concatenate(a, b, alloc);
 
             rwlj_testing_expect_value_string(c, STRING("a"));
         }
-        {
-            u8 buf[rwlj_kb(1)] = { 0 };
-            rwljArena arena = { 0 };
-            rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
 
+        rwlj_arena_temp_end(temp);
+
+        {
             rwljString a = STRING("eis que ");
             rwljString b = STRING("a 10/10 IGN");
 
-            rwljString c = rwlj_string_concatenate(a, b, &arena);
+            rwljString c = rwlj_string_concatenate(a, b, alloc);
 
             rwlj_testing_expect_value_string(c, STRING("eis que a 10/10 IGN"));
         }
+
+        rwlj_arena_temp_end(temp);
     }
 
     TEST("Reverses string")
     {
-        u8 buf[rwlj_kb(1)] = { 0 };
-        rwljArena arena = { 0 };
-        rwlj_arena_init_buffer(&arena, buf, rwlj_count_of(buf));
-
         rwljString s = STRING("The quick brown fox jumps over the lazy dog");
         rwljString expected =
             STRING("god yzal eht revo spmuj xof nworb kciuq ehT");
-        rwljString reversed = __rwlj_string_reverse(s, &arena);
+        rwljString reversed = rwlj_string_reverse(s, alloc);
 
         rwlj_testing_expect_value(reversed, expected);
 
         rwljString null_expected = { 0 };
-        rwljString null_reversed = __rwlj_string_reverse(null_expected, &arena);
+        rwljString null_reversed = rwlj_string_reverse(null_expected, alloc);
         rwlj_testing_expect_value(null_reversed, null_expected);
     }
 }
@@ -3517,6 +3438,11 @@ test_map(void)
 {
     DESCRIBE("rwljMap tests");
 
+    rwljArena arena = { 0 };
+    rwlj_arena_init_static(&arena);
+    rwljAllocator alloc = rwlj_arena_allocator(&arena);
+    rwljArena_Temp temp = rwlj_arena_temp_begin(&arena);
+
     TEST("Hash helpers produce stable hashes")
     {
         rwljString string_key = STRING("map key");
@@ -3558,15 +3484,13 @@ test_map(void)
         );
     }
 
-    rwljArena arena = { 0 };
-    rwlj_arena_init_static(&arena);
-    rwljArena_Temp temp = rwlj_arena_temp_begin(&arena);
+    rwlj_arena_temp_end(temp);
 
     TEST("Initializes and uses a generated map")
     {
         rwljMap_U64_U64 map = { 0 };
         rwlj_testing_expect(
-            rwlj_map_u64_u64_init_reserve(&map, 8, rwlj_map_proc_mem, &arena)
+            rwlj_map_u64_u64_init_reserve(&map, 8, rwlj_map_proc_mem, alloc)
         );
         rwlj_testing_expect(!rwlj_map_u64_u64_is_full(&map));
         rwlj_testing_expect(rwlj_map_u64_u64_set(&map, 1, 10));
@@ -3582,31 +3506,35 @@ test_map(void)
         rwlj_testing_expect(!ok);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Initializes with default capacity and grows")
     {
         rwljMap_U64_U64 map = { 0 };
         rwlj_testing_expect(
-            rwlj_map_u64_u64_init(&map, rwlj_map_proc_mem, &arena)
+            rwlj_map_u64_u64_init(&map, rwlj_map_proc_mem, alloc)
         );
         isize initial_capacity = map.capacity;
         rwlj_testing_expect(rwlj_map_u64_u64_grow(&map));
         rwlj_testing_expect(map.capacity > initial_capacity);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Reserves capacity and rehashes existing entries")
     {
         rwljMap_U64_U64 old_map = { 0 };
         rwljMap_U64_U64 new_map = { 0 };
-        rwlj_testing_expect(rwlj_map_u64_u64_init_reserve(
-            &old_map, 8, rwlj_map_proc_mem, &arena
-        ));
+        rwlj_testing_expect(
+            rwlj_map_u64_u64_init_reserve(&old_map, 8, rwlj_map_proc_mem, alloc)
+        );
         rwlj_testing_expect(rwlj_map_u64_u64_set(&old_map, 11, 110));
         rwlj_testing_expect(rwlj_map_u64_u64_set(&old_map, 22, 220));
         rwlj_testing_expect(rwlj_map_u64_u64_reserve(&old_map, 16));
         rwlj_testing_expect_value(old_map.capacity, 16);
 
         rwlj_testing_expect(
-            rwlj_map_u64_u64_init_reserve(&new_map, 16, old_map.proc, &arena)
+            rwlj_map_u64_u64_init_reserve(&new_map, 16, old_map.proc, alloc)
         );
         rwlj_map_u64_u64_rehash(&new_map, &old_map);
 
@@ -3617,11 +3545,13 @@ test_map(void)
         rwlj_testing_expect(ok);
     }
 
+    rwlj_arena_temp_end(temp);
+
     TEST("Uses the cstring hash helper for generated maps")
     {
         rwljMap_CString_U64 map = { 0 };
         rwlj_testing_expect(
-            rwlj_map_cstring_u64_init(&map, rwlj_map_proc_cstring, &arena)
+            rwlj_map_cstring_u64_init(&map, rwlj_map_proc_cstring, alloc)
         );
         char *key = "hello";
         rwlj_testing_expect(rwlj_map_cstring_u64_set(&map, key, 123));
@@ -3658,7 +3588,7 @@ test_map(void)
 
         rwljMap_U64_U64 map = { 0 };
         rwlj_testing_expect(
-            rwlj_map_u64_u64_init(&map, rwlj_map_proc_mem, &arena)
+            rwlj_map_u64_u64_init(&map, rwlj_map_proc_mem, alloc)
         );
 
         for (isize i = 0, n = rwlj_count_of(entries); i < n; i += 1) {
