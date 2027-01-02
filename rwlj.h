@@ -1347,10 +1347,9 @@ typedef union rwljFile_Descriptor {
     i32 i;
 } rwljFile_Descriptor;
 
-// TODO: Since we allocate the filename anyways, might as well put it in the
-// struct alongside the allocator (once I implement an allocator interface)
 typedef struct rwljFile {
     rwljFile_Descriptor fd;
+    char *filepath;
 } rwljFile;
 
 enum rwljFile_Standard {
@@ -1425,13 +1424,36 @@ typedef i32 rwljFile_Error;
 #define rwlj_file_is_valid(file) (rwlj_file_to_fd(file) != INVALID_HANDLE_VALUE)
 #endif
 
+struct __rwljAllocator_Opt {
+    rwljAllocator alloc;
+};
+
 rwljFile *rwlj_get_file_standard(rwljFile_Standard std);
-rwljFile
-rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error);
+rwljFile __rwlj_file_open(
+    rwljString path,
+    rwljFile_Flags flags,
+    rwljFile_Error *error,
+    struct __rwljAllocator_Opt alloc
+);
+#define rwlj_file_open(path, flags, error, ...)                                \
+    __rwlj_file_open(                                                          \
+        (path),                                                                \
+        (flags),                                                               \
+        (error),                                                               \
+        (struct __rwljAllocator_Opt){ .alloc = rwlj_heap_allocator(),          \
+                                      __VA_ARGS__ }                            \
+    )
 isize rwlj_file_write(rwljFile file, rwljSlice_U8 slice, rwljFile_Error *error);
 isize rwlj_file_read(rwljFile file, rwljSlice_U8 slice, rwljFile_Error *error);
 rwljFile_Error rwlj_file_close(rwljFile file);
-rwljFile_Error rwlj_file_delete(rwljString path);
+rwljFile_Error
+__rwlj_file_delete(rwljString path, struct __rwljAllocator_Opt alloc);
+#define rwlj_file_delete(path, ...)                                            \
+    __rwlj_file_delete(                                                        \
+        (path),                                                                \
+        (struct __rwljAllocator_Opt){ .alloc = rwlj_heap_allocator(),          \
+                                      __VA_ARGS__ }                            \
+    )
 
 /*
  *  Sockets
@@ -3422,6 +3444,8 @@ rwlj_utf16_from_utf8(rwljSlice_U16 dst, rwljSlice_U8 src)
  *  IO
  */
 
+// TODO: Some way to allocate relevant file info without destroying CPU cache
+
 rwljFile __rwlj_file_standard[RWLJ_FILE_STANDARD_COUNT] = { 0 };
 bool __rwlj_file_standard_is_set = false;
 
@@ -3439,8 +3463,14 @@ rwlj_get_file_standard(rwljFile_Standard std)
 }
 
 rwljFile
-rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
+__rwlj_file_open(
+    rwljString path,
+    rwljFile_Flags flags,
+    rwljFile_Error *error,
+    struct __rwljAllocator_Opt alloc
+)
 {
+    rwljAllocator allocator = alloc.alloc;
     rwljFile file = rwlj_file_invalid();
 
     if (path.data == NULL || path.len == 0) {
@@ -3479,17 +3509,19 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
         }
     }
 
-    char *filename = malloc(cast(usize) path.len + 1);
-    rwlj_memory_copy(filename, path.data, cast(usize) path.len);
-    filename[path.len] = '\0';
+    char *filepath = rwlj_cstring_from_string(path, allocator);
+    rwlj_assert(filepath != NULL);
 
     rwljFile_Error err = 0;
-    file.fd.i = open(filename, file_flags, 0644);
+    file.fd.i = open(filepath, file_flags, 0644);
     if (!rwlj_file_is_valid(file)) {
         err = errno;
+        rwlj_free(allocator, filepath);
     }
 
-    free(filename);
+    if (!err) {
+        file.filepath = filepath;
+    }
 
     if (error != NULL) {
         *error = err;
@@ -3552,6 +3584,7 @@ rwljFile_Error
 rwlj_file_close(rwljFile file)
 {
     rwljFile_Error err = 0;
+    rwlj_free(allocator, file.filepath);
     i32 res = close(file.fd.i);
     if (res == -1) {
         err = errno;
@@ -3561,18 +3594,17 @@ rwlj_file_close(rwljFile file)
 }
 
 rwljFile_Error
-rwlj_file_delete(rwljString path)
+__rwlj_file_delete(rwljString path, struct __rwljAllocator_Opt alloc)
 {
-    char *filename = malloc(cast(usize) path.len + 1);
-    rwlj_memory_copy(filename, path.data, cast(usize) path.len);
-    filename[path.len] = '\0';
+    rwljAllocator allocator = alloc.alloc;
+    char *filename = rwlj_cstring_from_string(path, allocator);
 
     rwljFile_Error err = 0;
     i32 res = unlink(filename);
     if (res == -1) {
         err = errno;
     }
-    free(filename);
+    rwlj_free(allocator, filename);
 
     return err;
 }
@@ -3591,8 +3623,14 @@ rwlj_get_file_standard(rwljFile_Standard std)
 }
 
 rwljFile
-rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
+__rwlj_file_open(
+    rwljString path,
+    rwljFile_Flags flags,
+    rwljFile_Error *error,
+    struct __rwljAllocator_Opt alloc
+)
 {
+    rwljAllocator allocator = alloc.alloc;
     rwljFile_Error = 0;
     rwljFile file = rwlj_file_invalid();
 
@@ -3644,15 +3682,16 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
 
     i32 len =
         MultiByteToWideChar(CP_UTF8, 0, path.data, cast(i32) path.len, NULL, 0);
-    WCHAR *filepath = NULL;
     if (len > 0) {
-        filepath = malloc(cast(usize) len + 1);
+        WCHAR *filepath = rwlj_alloc(allocator, cast(usize) len + 1);
+        rwlj_assert(filepath != NULL);
+
         MultiByteToWideChar(
             CP_UTF8, 0, path.data, cast(i32) path.len, filepath, len + 1
         );
         filepath[len] = '\0';
 
-        HANDLE handle = CreateFileW(
+        file.fd.p = CreateFileW(
             filepath,
             desired_access,
             share_mode,
@@ -3661,14 +3700,16 @@ rwlj_file_open(rwljString path, rwljFile_Flags flags, rwljFile_Error *error)
             0,
             NULL
         );
-        if (handle != INVALID_HANDLE_VALUE) {
-            file.fd.p = handle;
-        } else {
+        if (!rwlj_file_is_valid(file)) {
             err = GetLastError();
         }
+
+        rwlj_free(allocator, filepath);
     }
-    if (filepath != NULL) {
-        free(filepath);
+
+    if (!err) {
+        file.filepath = rwlj_cstring_from_string(path, allocator);
+        rwlj_assert(file.filepath != NULL);
     }
 
     if (error != NULL) {
@@ -3746,14 +3787,16 @@ rwlj_file_close(rwljFile file)
 }
 
 rwljFile_Error
-rwlj_file_delete(rwljString path)
+__rwlj_file_delete(rwljString path, struct __rwljAllocator_Opt alloc)
 {
+    rwljAllocator allocator = alloc.alloc;
     rwljFile_Error err = 0;
     i32 len =
         MultiByteToWideChar(CP_UTF8, 0, path.data, cast(i32) path.len, NULL, 0);
-    WCHAR *filepath = NULL;
     if (len > 0) {
-        filepath = malloc(cast(usize) len + 1);
+        WCHAR *filepath = rwlj_alloc(allocator, cast(usize) len + 1);
+        rwlj_assert(filepath != NULL);
+
         MultiByteToWideChar(
             CP_UTF8, 0, path.data, cast(i32) path.len, filepath, len + 1
         );
@@ -3762,9 +3805,8 @@ rwlj_file_delete(rwljString path)
         if (!DeleteFileW(filepath)) {
             err = GetLastError();
         }
-    }
-    if (filepath != NULL) {
-        free(filepath);
+
+        rwlj_free(allocator, filepath);
     }
 
     return err;
